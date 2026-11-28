@@ -155,6 +155,18 @@ void frame() {
             for (const char* n : {"iron_hoe", "grain_seeds", "bread", "bow", "arrow", "bedroll", "hopper", "comparator", "ember_striker"}) giveOrDropInv({G->items.id(n), (u8)(G->items.maxStack(G->items.id(n)) > 1 ? 12 : 1), 0});
         }
         if (G->opt.menuState == 10 && (int)G->frame == last - 30) openScreen(Screen::Inventory);
+        if (G->opt.menuState == 13 && G->playerReady && (int)G->frame == last - 60) {   // imbuing altar with glowcrystals, insight, a pickaxe and dust
+            Vec3 l = G->player.look(); Vec3 f = normalize(Vec3(l.x, 0, l.z));
+            BlockPos a{(int)std::floor(G->player.pos.x + f.x * 3), (int)std::floor(G->player.pos.y), (int)std::floor(G->player.pos.z + f.z * 3)};
+            G->world->setBlock(a, G->reg.stateOf("imbuing_altar"));
+            for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) if ((std::abs(dx) == 2 || std::abs(dz) == 2) && (dx + dz) % 2 == 0) G->world->setBlock({a.x + dx, a.y, a.z + dz}, G->reg.stateOf("glowcrystal"));
+            G->world->meta.gameMode = "survival";
+            G->insight.add(400);
+            G->openBlock = a; openScreen(Screen::Imbue);
+            G->imbueItem = {G->items.id("iron_pickaxe"), 1, 0}; setImbueLevel(G->imbueItem, Imbue::Enduring, 1);
+            G->imbueDust = {G->items.id("glimmer_dust"), 9, 0};
+            G->inv.slots[0] = G->imbueItem; setImbueLevel(G->inv.slots[0], Imbue::Swift, 2);
+        }
         if (G->opt.menuState == 11 && G->frame >= 20) {   // vista: high viewpoint over the landscape
             if (G->frame == 20) { G->player.pos.y = 140; G->player.prevPos = G->player.pos; }
             G->player.flying = true; G->player.vel = {}; G->player.pitch = -0.18f; G->input.forward = 0;
@@ -499,7 +511,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
         else if (a == "--no-occlusion") G->noOcclusion = true;
         else if (a == "--underground") G->smokeUnderground = true;
         else if (a == "--title-smoke") { G->opt.smokeFrames = atoi(next()); G->opt.directWorld = false; }
-        else if (a == "--menu") { std::string m = next(); G->opt.menuState = m == "worlds" ? 1 : m == "create" ? 2 : m == "settings" ? 3 : m == "pause" ? 4 : m == "hollow" ? 5 : m == "rain" ? 6 : m == "night" ? 7 : m == "sky" ? 8 : m == "village" ? 9 : m == "armor" ? 10 : m == "vista" ? 11 : m == "build" ? 12 : 0; }
+        else if (a == "--menu") { std::string m = next(); G->opt.menuState = m == "worlds" ? 1 : m == "create" ? 2 : m == "settings" ? 3 : m == "pause" ? 4 : m == "hollow" ? 5 : m == "rain" ? 6 : m == "night" ? 7 : m == "sky" ? 8 : m == "village" ? 9 : m == "armor" ? 10 : m == "vista" ? 11 : m == "build" ? 12 : m == "imbue" ? 13 : 0; }
     }
     logSetLevel(LogLevel::Info);
     fs::create_directories(userDataDir("Voxcraft"));

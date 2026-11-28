@@ -252,6 +252,14 @@ RECIPES = {
     "wool": lambda r: noisy(r, pal("ecebe6", "e2e1dc", "f4f3ee", "d8d7d2"), 0.2, 2),
     "bookshelf": overlay(planks(OAK), lambda px, r: [put(px, x, y, hexc(["8a2a2a", "2a4a8a", "2a7a3a", "8a7a2a", "5a2a7a"][(x // 2 + y // 8) % 5]))
                                                      for y in range(N) for x in range(1, 15) if y % 8 in (1, 2, 3, 4, 5) and x % 2 == 0 or (y % 8 in (2, 3, 4) and x % 2)]),
+    # imbuing altar: slate frame around an azurite rune, glimmer-veined slate sides
+    "imbuing_altar_top": overlay(framed(lambda r: noisy(r, SLATE, 0.5, 4), hexc("2c2e35")),
+                                 lambda px, r: [put(px, x, y, hexc("38b8e0") if abs(x - 7.5) + abs(y - 7.5) in (3.0, 4.0) else hexc("8ae0f8"))
+                                                for y in range(N) for x in range(N) if abs(x - 7.5) + abs(y - 7.5) in (3.0, 4.0) or (abs(x - 7.5) < 1 and abs(y - 7.5) < 1)]),
+    "imbuing_altar_side": overlay(lambda r: noisy(r, SLATE, 0.5, 4),
+                                  lambda px, r: [put(px, x, y, hexc("2c2e35")) for x in range(N) for y in (0, 15)] +
+                                                [put(px, x, y, hexc(["e83070", "ff6a9a"][(x + y) % 2])) for x in range(N) for y in (6, 7) if (x * 7 + y) % 5 != 0] +
+                                                [put(px, x, y, hexc("38b8e0")) for x in (3, 12) for y in range(9, 13)]),
     "workbench_top": framed(planks(OAK), hexc("4e381f")),
     "workbench_side": overlay(planks(OAK), lambda px, r: [put(px, x, y, hexc("7a7c80")) for x in range(3, 7) for y in range(2, 6)] +
                               [put(px, x, y, hexc("5c4326")) for x in (10, 11) for y in range(2, 9)]),

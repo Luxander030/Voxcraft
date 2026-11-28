@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Insight and imbuing
+- New progression: insight (experience) from mining ores (more for rarer ores), from defeating
+  creatures (more for hostile ones) and from fishing. Levels show on a thin bar above the hotbar.
+  Insight is lost on death.
+- New block: the imbuing altar (azurite, glimmer dust, a bookshelf and slate cobble). Put a tool,
+  weapon or armor piece and glimmer dust in it to see three offers. Offers stay the same until you
+  imbue something, and glowcrystals around the altar (up to 12) unlock stronger ones. Imbuing
+  spends 1-3 levels and the same amount of dust.
+- Imbuements: Swift (faster mining), Enduring (less wear), Keen (more melee damage), Warding (more
+  armor protection), Bountiful (extra ore drops). Tooltips list them, and imbued items shimmer in
+  slots.
+- Saves: stacks carry imbuements through a backward-compatible encoding. player.dat v5 stores
+  insight and the offer seed; older files load with insight at zero.
+- Tests: `imbue_levels_pack_into_the_stack_and_describe`,
+  `imbue_offers_are_deterministic_applicable_and_scale_with_power`, `imbue_effects_and_insight_curve`,
+  `imbue_persists_in_containers_and_old_records_still_load`.
+
 ### Save corruption fallback for world.json and player.dat
 - Every save keeps the previous generation of `world.json` and `player.dat` as `.prev`. `player.dat`
   gets a CRC-32 trailer. A damaged or unparsable current file falls back to the previous save

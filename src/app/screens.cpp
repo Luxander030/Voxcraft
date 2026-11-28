@@ -118,9 +118,33 @@ void buildSlots() {
         }
         addPlayerInventory(px, py);
         break;
+    case Screen::Imbue:
+        addSlot(px + 10, py + 36, &G->imbueItem, UiSlot::Normal, 10);   // the item to imbue
+        addSlot(px + 30, py + 36, &G->imbueDust, UiSlot::Normal, 11);   // glimmer dust
+        addPlayerInventory(px, py);
+        break;
     default: break;
     }
 }
+
+// ---- imbuing altar: offers are rows on the right of the panel
+namespace {
+constexpr float IMB_X = 60, IMB_Y = 13, IMB_W = 108, IMB_H = 18;
+int altarPower() {   // glowcrystal blocks around the altar (two rings wide, two high), max 12
+    int n = 0; BlockPos a = G->openBlock; BlockState gc = G->reg.stateOf("glowcrystal");
+    for (int dy = 0; dy <= 1; dy++) for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++)
+        if ((std::abs(dx) == 2 || std::abs(dz) == 2) && G->world->getBlock({a.x + dx, a.y + dy, a.z + dz}) == gc) n++;
+    return std::min(n, 12);
+}
+int imbueOfferAt(float mx, float my) {
+    float px = panelX(), py = panelY();
+    for (int i = 0; i < 3; i++) {
+        float y = py + IMB_Y + i * (IMB_H + 1);
+        if (mx >= px + IMB_X && mx < px + IMB_X + IMB_W && my >= y && my < y + IMB_H) return i;
+    }
+    return -1;
+}
+} // namespace
 
 void markContainerDirty() {
     if ((G->screen == Screen::Chest || G->screen == Screen::Kiln) && !G->openCart) {   // (carts save with their chunk's entities)
@@ -186,8 +210,11 @@ void drawSlotsAndCursor() {
         ui.rect(h->x, h->y, 16, 16, C(255, 255, 255, 60));
         if (!h->ptr->empty() && G->cursor.empty()) {
             std::string n = G->items.def(h->ptr->item).name;
-            ui.rect(mx + 8, my - 12, Ui::textWidth(n) + 4, 11, C(20, 10, 30, 230));
+            std::string im = imbueDescription(*h->ptr);
+            float w = std::max(Ui::textWidth(n), Ui::textWidth(im)) + 4;
+            ui.rect(mx + 8, my - 12, w, im.empty() ? 11 : 20, C(20, 10, 30, 230));
             ui.text(mx + 10, my - 10, n, C(255, 255, 255));
+            if (!im.empty()) ui.text(mx + 10, my - 1, im, C(150, 220, 255));
         }
     }
     if (!G->cursor.empty()) drawItemIcon(ui, mx - 8, my - 8, G->cursor);
@@ -236,6 +263,11 @@ void drawItemIcon(Ui& ui, float x, float y, const ItemStack& s, float size) {
     const ItemDef& d = G->items.def(s.item);
     if (d.texture >= 0) ui.sprite(x + (16 - size) / 2, y + (16 - size) / 2, size, size, d.texture);
     else ui.blockIcon(x + 8, y + 8, size * 0.85f, d.places, G->reg, G->renderer.textures());
+    if (s.imbue) {   // imbued: a slowly sweeping shimmer band
+        float t = std::fmod((float)G->now * 0.8f + x * 0.013f, 1.6f) - 0.3f;
+        if (t > 0 && t < 1) ui.rect(x + 1 + t * 13, y + 1, 2, 15, C(150, 220, 255, 90));
+        ui.frame(x, y, 16, 16, 1, C(120, 200, 255, 70));
+    }
     if (d.durability > 0 && s.damage > 0) {
         float f = 1.0f - (float)s.damage / d.durability;
         ui.rect(x + 2, y + 13, 13, 2, C(0, 0, 0));
@@ -258,6 +290,8 @@ void closeScreen() {
     if (G->screen == Screen::None) return;
     for (auto& c : G->craft) { giveOrDrop(c); c = {}; }
     G->craftResult = {};
+    giveOrDrop(G->imbueItem); G->imbueItem = {};
+    giveOrDrop(G->imbueDust); G->imbueDust = {};
     giveOrDrop(G->cursor); G->cursor = {};
     markContainerDirty();
     G->screen = Screen::None;
@@ -279,6 +313,7 @@ void screenMouseDown(bool right, bool shift) {
     if (G->screen == Screen::Dead) { respawn(); closeScreen(); G->screen = Screen::None; return; }
     buildSlots();
     float mx = G->mouseX / G->ui.scale, my = G->mouseY / G->ui.scale;
+    if (G->screen == Screen::Imbue && !right) { int o = imbueOfferAt(mx, my); if (o >= 0) { G->imbueClickIdx = o; return; } }   // resolved while drawing
     const UiSlot* s = slotAt(mx, my);
     if (!s) {
         bool outside = mx < panelX() || my < panelY() || mx > panelX() + PW || my > panelY() + PH;
@@ -370,6 +405,12 @@ void drawFrameUi(int w, int h) {
     }
     ui.frame(bx + G->hotbarSel * 18, by, 20, 20, 1.5f, C(250, 250, 250));
     if (!creative && armorPoints() > 0) iconRow(bx + 1, by - 19, SHIELD, (float)armorPoints(), C(200, 205, 215), C(60, 60, 70, 255), false);
+    if (!creative && (G->insight.level > 0 || G->insight.points > 0)) {   // insight: thin bar on the hotbar's top edge
+        float f = (float)G->insight.points / (float)Insight::toNext(G->insight.level);
+        ui.rect(bx + 1, by - 1, bw - 2, 2, C(20, 30, 40, 200));
+        ui.rect(bx + 1, by - 1, (bw - 2) * f, 2, C(110, 210, 255));
+        if (G->insight.level > 0) { std::string l = std::to_string(G->insight.level); ui.text(W / 2 - Ui::textWidth(l) / 2, by - 9, l, C(140, 225, 255)); }
+    }
     if (!creative) {
         iconRow(bx + 1, by - 10, HEART, G->stats.health, C(220, 30, 40), C(70, 30, 30, 255), false);
         iconRow(bx + bw - 80, by - 10, FOOD, G->stats.food, C(205, 135, 60), C(70, 50, 30, 255), true);
@@ -437,6 +478,47 @@ void drawFrameUi(int w, int h) {
         G->slots.clear();
         addPlayerInventory(px, py);
         for (auto& s : G->slots) { slotBox(s.x, s.y); if (!s.ptr->empty()) drawItemIcon(ui, s.x, s.y, *s.ptr); }
+        break;
+    }
+    case Screen::Imbue: {
+        buildSlots();
+        drawPanel("Imbuing altar");
+        float px = panelX(), py = panelY();
+        float mx = G->mouseX / ui.scale, my = G->mouseY / ui.scale;
+        int power = altarPower();
+        ItemStack& it = G->imbueItem;
+        u16 dustId = G->items.id("glimmer_dust");
+        int dust = G->imbueDust.item == dustId ? G->imbueDust.count : 0;
+        std::array<ImbueOffer, 3> offers{};
+        if (!it.empty()) offers = imbueOffers(G->items.def(it.item), it, power, G->imbueSeed);
+        char line[64];
+        snprintf(line, sizeof line, "power %d", power);   // glowcrystals around the altar (max 12)
+        ui.text(px + 8, py + 24, line, C(60, 60, 70), false);
+        for (int i = 0; i < 3; i++) {
+            const ImbueOffer& o = offers[(size_t)i];
+            float y = py + IMB_Y + i * (IMB_H + 1);
+            bool can = o.valid && (G->creative() || (G->insight.level >= o.minLevel && dust >= o.cost));
+            bool hv = imbueOfferAt(mx, my) == i;
+            ui.rect(px + IMB_X, y, IMB_W, IMB_H, !o.valid ? C(100, 96, 92) : hv && can ? C(90, 120, 160) : can ? C(120, 116, 110) : C(108, 100, 100));
+            if (!o.valid) continue;
+            std::string name = std::string(imbueName(o.kind)) + " " + romanLevel(o.level);
+            ui.text(px + IMB_X + 3, y + 1, name, can ? C(20, 20, 30) : C(80, 70, 70), false);
+            snprintf(line, sizeof line, "lv %d  cost %d", o.minLevel, o.cost);   // cost: levels spent and dust used
+            ui.text(px + IMB_X + 3, y + 9, line, can ? C(30, 60, 110) : C(110, 80, 80), false);
+            if (G->imbueClickIdx == i && can) {
+                applyImbue(it, o);
+                if (!G->creative()) {
+                    G->insight.spend(o.cost);
+                    G->imbueDust.count = (u8)(G->imbueDust.count - o.cost); if (!G->imbueDust.count) G->imbueDust = {};
+                }
+                G->imbueSeed = (u32)mix64(G->imbueSeed ^ 0xA17A5u);   // new offers next time
+                sfx("place_glass", 0.8f);
+                showStatus(std::string("Imbued: ") + imbueDescription(it));
+            }
+        }
+        G->imbueClickIdx = -1;
+        if (!G->creative()) { snprintf(line, sizeof line, "lv %d", G->insight.level); ui.text(px + 8, py + 58, line, C(30, 60, 110), false); }
+        drawSlotsAndCursor();
         break;
     }
     case Screen::Inventory: case Screen::Workbench: case Screen::Chest: case Screen::Kiln: {

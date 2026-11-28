@@ -115,6 +115,7 @@ Long-term expansion (CLAUDE.md §25): structures, dimensions, more content, furt
 - ✅ Hopper carts (5 slots; pull from containers above, pick up items on the track).
 - ✅ Creatures ride carts that run into them; trip rails drop riders off and lock hopper carts.
 - ✅ Fishing: rod, floating bobber, bites, a weighted catch table (fish, junk, treasure), cookable fish.
+- ✅ Insight (experience) and imbuing altar: 5 imbuements, deterministic offers scaled by glowcrystal power, effects on mining/wear/damage/armor/ore drops, backward-compatible stack encoding, player.dat v5.
 - 🔶 Multiplayer-ready architecture: versioned wire protocol (framing, fuzz-tested decoder, session string table, quantized entities, chunks as 13-byte sparse records). No transport/server yet — multiplayer is not supported.
 
 ## Known limitations

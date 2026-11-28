@@ -60,6 +60,7 @@
     {"pattern": ["##", "##"], "key": {"#": "brick"}, "result": "bricks"},
     {"pattern": ["##", "##"], "key": {"#": "sand"}, "result": "sandstone"},
     {"pattern": ["##", "##"], "key": {"#": "glimmer_dust"}, "result": "glowcrystal"},
+    {"pattern": [" A ", "DBD", "SSS"], "key": {"A": "azurite", "D": "glimmer_dust", "B": "bookshelf", "S": "slate_cobble"}, "result": "imbuing_altar"},
     {"pattern": [" G ", "GCG", " G "], "key": {"G": "glimmer_dust", "C": "glowcrystal"}, "result": "lamp"},
     {"pattern": ["S S", "SSS", "S S"], "key": {"S": "stick"}, "result": "ladder", "count": 3},
     {"pattern": ["S", "C"], "key": {"S": "stick", "C": "#stone_material"}, "result": "lever"},

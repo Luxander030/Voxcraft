@@ -25,7 +25,7 @@ void writeExtras(ByteWriter& w, const Chunk& c, const BlockRegistry& reg, const 
         w.var(be.items.size()); w.var(ne);
         for (size_t i = 0; i < be.items.size(); i++) {
             const ItemStack& s = be.items[i]; if (s.empty()) continue;
-            w.var(i); w.var(ip.add(items.name ? items.name(s.item) : std::to_string(s.item))); w.u8_(s.count); w.var(s.damage);
+            w.var(i); w.var(ip.add(items.name ? items.name(s.item) : std::to_string(s.item))); w.u8_(s.count); writeStackDamage(w, s);
         }
     }
     // scheduled ticks
@@ -124,7 +124,7 @@ bool decodeChunkRecord(const u8* data, size_t n, Chunk& c, const BlockRegistry& 
         u64 slots = r.var(), ne = r.var(); if (slots > 1024 || ne > slots) return fail("bad container");
         be.items.resize((size_t)slots);
         for (u64 k = 0; k < ne && r.ok(); k++) {
-            u64 slot = r.var(); u64 ii = r.var(); ItemStack s; s.count = r.u8_(); s.damage = (u16)r.var();
+            u64 slot = r.var(); u64 ii = r.var(); ItemStack s; s.count = r.u8_(); readStackDamage(r, s);
             s.item = ii < ipal.size() ? ipal[(size_t)ii] : 0;
             if (slot < slots) be.items[(size_t)slot] = s;
         }

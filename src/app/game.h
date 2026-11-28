@@ -1,5 +1,6 @@
 // Game session state shared by the app modules (gameplay.cpp, screens.cpp, main.cpp).
 #pragma once
+#include "game/imbue.h"
 #include <atomic>
 #include "app/renderer.h"
 #include "app/ui.h"
@@ -21,7 +22,7 @@
 
 namespace vx {
 
-enum class Screen { None, Pause, Inventory, Workbench, Chest, Kiln, Dead, Chat, Settings, Trade, Controls };
+enum class Screen { None, Pause, Inventory, Workbench, Chest, Kiln, Dead, Chat, Settings, Trade, Controls, Imbue };
 enum class AppState { Title, Worlds, CreateWorld, ConfirmDelete, Settings, Controls, Playing };
 
 // Persistent user options (<user data>/Voxcraft/options.json).
@@ -145,6 +146,11 @@ struct Game {
     // timing / stats
     double accumulator = 0, lastSave = 0, now = 0;
     u64 frame = 0;
+    // insight (experience) and the imbuing altar screen
+    Insight insight;
+    u32 imbueSeed = 0x9E3779B9u;         // offers are fixed until an imbuement is made
+    ItemStack imbueItem, imbueDust;
+    int imbueClickIdx = -1;
     float frameMsAvg = 16, frameMsMax = 0, fps = 60;
     // once-per-second performance samples for the debug overlay
     struct PerfSample { double t = 0, cpu = 0; unsigned long long allocs = 0; } perfLast;
@@ -174,6 +180,7 @@ void clickUse();                 // right click: interact with block, place, or 
 void pickBlock();
 void dropSelected(bool wholeStack);
 void showStatus(const std::string& s);
+void gainInsight(int points);
 void giveOrDropInv(ItemStack s);
 float applyArmor(float dmg);   // reduces incoming attack damage by worn armor, wears it down
 int armorPoints();

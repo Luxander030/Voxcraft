@@ -49,9 +49,16 @@ struct ItemStack {
     u16 item = 0;    // 0 = empty
     u8 count = 0;
     u16 damage = 0;
+    u32 imbue = 0;   // imbuement levels, 4 bits per kind (game/imbue.h); 0 = plain
     bool empty() const { return item == 0 || count == 0; }
-    bool operator==(const ItemStack& o) const { return item == o.item && count == o.count && damage == o.damage; }
+    bool operator==(const ItemStack& o) const { return item == o.item && count == o.count && damage == o.damage && imbue == o.imbue; }
 };
+
+// Serialized "damage" field shared by every item-stack encoder: a varint where bit 16 flags a
+// following imbuement varint. Damage never exceeds 16 bits, so data written before imbuements
+// existed decodes unchanged.
+template <class W> inline void writeStackDamage(W& w, const ItemStack& s) { w.var((u64)s.damage | (s.imbue ? 0x10000u : 0u)); if (s.imbue) w.var(s.imbue); }
+template <class R> inline void readStackDamage(R& r, ItemStack& s) { u64 v = r.var(); s.damage = (u16)(v & 0xFFFF); s.imbue = (v & 0x10000) ? (u32)r.var() : 0u; }
 
 struct BlockEntity {
     u16 index = 0;                 // column index

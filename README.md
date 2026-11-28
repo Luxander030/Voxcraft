@@ -15,6 +15,8 @@ Windows hardware. See [ROADMAP.md](ROADMAP.md).
 - **Survival:**
   - Tools in four tiers, crafting, kilns, chests, health, hunger, armor, farming, bedrolls,
     buckets, bows and arrows, fishing.
+  - Insight (experience) from mining ores, defeating creatures and fishing; an imbuing altar
+    that spends it to imbue tools, weapons and armor (Swift, Enduring, Keen, Warding, Bountiful).
 - **Creatures (all original):**
   - Grazers, puffbirds, gloomlings, rockmites and settlers who trade.
   - Bristlebacks: neutral herds that charge together when one is struck.

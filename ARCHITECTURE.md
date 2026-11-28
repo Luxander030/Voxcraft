@@ -161,6 +161,23 @@ so neither group can crowd out the other. The fish rig ("tail_fin", "fin_l", "fi
 a procedural layer in `Animator`: tail sweep that speeds up with swimming speed, fin flutter, and
 lying on the side when out of water.
 
+## Insight and imbuing
+`game/imbue.*` holds the rules and `app/` holds the altar screen and the hooks.
+- Insight (experience) comes from ores (`insightForBlock`, 1-5 per ore), from defeating grown
+  creatures (`insightForCreature`, more for hostiles) and from fishing catches. Points needed per
+  level grow linearly (`7 + 2·level`). Insight is lost on death and does nothing in creative.
+- An **imbuing altar** offers three imbuements for the item in its slot. Offers are a pure function
+  of (item, its current imbuements, altar power, the player's imbue seed). Reopening never rerolls
+  them; the seed changes only after an imbuement is made. Altar power counts glowcrystal blocks
+  in the ring two blocks out, one or two high, up to 12, and raises the requirement and level of
+  the stronger offers. Offer i costs i+1 levels and i+1 glimmer dust, and needs a minimum level.
+- Effects are applied where the rule lives: Swift divides break time for a matching tool, Enduring
+  skips wear with chance lvl/(lvl+1) for tools and armor, Keen adds melee damage, Warding adds 3%
+  armor reduction per level (total capped at 80%), and Bountiful adds up to `level` items to ore
+  drops, never duplicating the ore block itself.
+- Storage: `ItemStack::imbue` (4 bits per kind). See WORLD_FORMAT.md "Item stack damage field"
+  for the backward-compatible encoding.
+
 ## Rails and carts
 
 A rail's `shape` (straight, ascending or curve) is a state property derived from neighbouring rails

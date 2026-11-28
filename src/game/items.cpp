@@ -68,7 +68,7 @@ ItemNames ItemRegistry::names() const {
 
 // ------------------------------------------------------------------ stacks
 bool canMerge(const ItemStack& a, const ItemStack& b, const ItemRegistry& reg) {
-    return a.item == b.item && a.damage == 0 && b.damage == 0 && reg.maxStack(a.item) > 1;
+    return a.item == b.item && a.damage == 0 && b.damage == 0 && a.imbue == 0 && b.imbue == 0 && reg.maxStack(a.item) > 1;
 }
 
 int Inventory::add(ItemStack s, const ItemRegistry& reg, int first, int last) {

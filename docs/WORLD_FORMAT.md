@@ -71,7 +71,7 @@ var nItems,  str[nItems]    item palette
 sparse:  var n; repeat n: var indexDelta, var paletteIndex     (index = y<<8 | z<<4 | x, ascending)
 full:    16 sections: u8 mode; mode 0: var paletteIndex (uniform) | mode 1: 4096 x var paletteIndex
 var nBlockEntities; repeat: u16 index, u8 kind, 4 x svar data, var slots, var nonEmpty,
-                            repeat nonEmpty: var slot, var itemPalette, u8 count, var damage
+                            repeat nonEmpty: var slot, var itemPalette, u8 count, stackDamage
 var nTicks; repeat: u16 index, var blockPalette, svar (due - worldTick), u8 priority
 var nEntities; repeat: str type, var len, u8[len] payload
                             ("mob" payload v4: u8 4, str type, f64 x3 pos, f32 yaw, f32 health, var age,
@@ -79,7 +79,7 @@ var nEntities; repeat: str type, var len, u8[len] payload
                              u8 inCart (riding the cart saved at the same spot; re-attached on load);
                              v1-v3 are prefixes of this layout and still load;
                              "cart" payload v2: u8 2, f64 x3 pos, f32 x3 vel, f32 yaw, u8 kind (0 plain,
-                             1 storage, 2 hopper), var nonEmpty, repeat nonEmpty: u8 slot, str item, u8 count, var damage;
+                             1 storage, 2 hopper), var nonEmpty, repeat nonEmpty: u8 slot, str item, u8 count, stackDamage;
                              v1 is the prefix up to yaw and loads as a plain cart)
 ```
 
@@ -119,3 +119,14 @@ the payload, little endian. A reader verifies the trailer when it is present. Fi
 the trailer existed have none and are accepted as they are. If the current file is missing,
 unparsable (`world.json`) or fails its checksum, the reader loads `<name>.prev` (one save older),
 keeps the damaged file as `<name>.corrupt`, and reports it in `WorldStorage::lastRecovery`.
+
+## Item stack damage field (`stackDamage`)
+
+Every encoder of item stacks (container records, dropped items, cart storage, player.dat inventory
+and armor) writes the stack's damage as a varint. Bit 16 of that varint flags a following varint
+holding the stack's imbuements: 4 bits per kind, in the order Swift, Enduring, Keen, Warding,
+Bountiful. Damage never exceeds 16 bits, so stacks written before imbuements existed (bit 16
+clear) decode unchanged, and a plain stack costs no extra bytes.
+
+player.dat version 5 appends: var insight level, var insight points, u32 imbue seed. Versions 1-4
+still load, with insight reset to zero.

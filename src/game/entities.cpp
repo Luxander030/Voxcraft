@@ -64,7 +64,7 @@ std::vector<EntityRecord> EntityManager::collectEntities(ChunkPos p, bool remove
         if (e.removed || ChunkPos{(int)std::floor(e.pos.x) >> 4, (int)std::floor(e.pos.z) >> 4} != p) continue;
         ByteWriter w; w.u8_(1);
         w.f64_(e.pos.x); w.f64_(e.pos.y); w.f64_(e.pos.z); w.f32_(e.vel.x); w.f32_(e.vel.y); w.f32_(e.vel.z);
-        w.str(items_.def(e.stack.item).name); w.u8_(e.stack.count); w.var(e.stack.damage); w.var((u64)e.age);
+        w.str(items_.def(e.stack.item).name); w.u8_(e.stack.count); writeStackDamage(w, e.stack); w.var((u64)e.age);
         out.push_back({"item", std::move(w.buf)});
         if (remove) e.removed = true;
     }
@@ -94,7 +94,7 @@ std::vector<EntityRecord> EntityManager::collectEntities(ChunkPos p, bool remove
             for (size_t i = 0; i < c.items.size(); i++) {
                 const ItemStack& s = c.items[i];
                 if (s.empty()) continue;
-                w.u8_((u8)i); w.str(items_.def(s.item).name); w.u8_(s.count); w.var(s.damage);
+                w.u8_((u8)i); w.str(items_.def(s.item).name); w.u8_(s.count); writeStackDamage(w, s);
             }
             out.push_back({"cart", std::move(w.buf)});
             if (remove) c.removed = true;
@@ -139,7 +139,7 @@ void EntityManager::spawnEntities(ChunkPos, std::vector<EntityRecord>&& recs) {
                 kind = k == 1 ? CartKind::Storage : k == 2 ? CartKind::Hopper : CartKind::Plain;
                 u64 n = rd.var();
                 for (u64 i = 0; i < n && rd.ok() && i < 256; i++) {
-                    int slot = rd.u8_(); ItemStack s; s.item = items_.id(rd.str()); s.count = rd.u8_(); s.damage = (u16)rd.var();
+                    int slot = rd.u8_(); ItemStack s; s.item = items_.id(rd.str()); s.count = rd.u8_(); readStackDamage(rd, s);
                     if (s.item == 0) { VX_WARN("storage cart: unknown item dropped"); continue; }
                     slots.push_back({slot, s});
                 }
@@ -155,7 +155,7 @@ void EntityManager::spawnEntities(ChunkPos, std::vector<EntityRecord>&& recs) {
         ItemEntity e;
         e.pos.x = (float)rd.f64_(); e.pos.y = (float)rd.f64_(); e.pos.z = (float)rd.f64_();
         e.vel.x = rd.f32_(); e.vel.y = rd.f32_(); e.vel.z = rd.f32_();
-        e.stack.item = items_.id(rd.str()); e.stack.count = rd.u8_(); e.stack.damage = (u16)rd.var(); e.age = (int)rd.var();
+        e.stack.item = items_.id(rd.str()); e.stack.count = rd.u8_(); readStackDamage(rd, e.stack); e.age = (int)rd.var();
         e.pickupDelay = 0;
         if (rd.ok() && !e.stack.empty()) items.push_back(e);
     }

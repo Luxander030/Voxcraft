@@ -24,20 +24,21 @@ fs::path dataFile(const char* name) {
 }
 
 std::vector<u8> encodePlayer() {
-    ByteWriter w; w.u8_(4);
+    ByteWriter w; w.u8_(5);
     const Player& p = G->player;
     w.f64_(p.pos.x); w.f64_(p.pos.y); w.f64_(p.pos.z); w.f32_(p.yaw); w.f32_(p.pitch); w.u8_(p.flying ? 1 : 0); w.u8_((u8)G->hotbarSel);
     auto st = G->stats.encode(); w.var(st.size()); w.bytes(st.data(), st.size());
     w.var(G->inv.slots.size());
-    for (auto& s : G->inv.slots) { w.str(s.empty() ? "" : G->items.def(s.item).name); w.u8_(s.empty() ? 0 : s.count); w.var(s.damage); }
+    for (auto& s : G->inv.slots) { w.str(s.empty() ? "" : G->items.def(s.item).name); w.u8_(s.empty() ? 0 : s.count); writeStackDamage(w, s); }
     w.str(G->dimension);
-    for (auto& s : G->armor) { w.str(s.empty() ? "" : G->items.def(s.item).name); w.var(s.damage); }
+    for (auto& s : G->armor) { w.str(s.empty() ? "" : G->items.def(s.item).name); writeStackDamage(w, s); }
+    w.var((u64)G->insight.level); w.var((u64)G->insight.points); w.u32_(G->imbueSeed);   // v5
     return std::move(w.buf);
 }
 
 bool decodePlayer(const std::vector<u8>& b) {
     ByteReader r(b); u8 ver = r.u8_();
-    if (ver < 1 || ver > 4) return false;
+    if (ver < 1 || ver > 5) return false;
     Player& p = G->player;
     p.pos.x = (float)r.f64_(); p.pos.y = (float)r.f64_(); p.pos.z = (float)r.f64_(); p.yaw = r.f32_(); p.pitch = r.f32_();
     p.flying = r.u8_() != 0; G->hotbarSel = clamp((int)r.u8_(), 0, 8);
@@ -46,17 +47,19 @@ bool decodePlayer(const std::vector<u8>& b) {
         if (sp) { ByteReader sr(sp, (size_t)n); G->stats.decode(sr); }
         u64 slots = r.var();
         for (u64 i = 0; i < slots && r.ok(); i++) {
-            std::string name = r.str(); u8 c = r.u8_(); u16 dmg = (u16)r.var();
+            std::string name = r.str(); u8 c = r.u8_(); ItemStack tmp; readStackDamage(r, tmp);
             if (i < G->inv.slots.size()) {
                 u16 id = G->items.id(name);
                 if (!name.empty() && !id) VX_WARN("player inventory: unknown item '%s' dropped", name.c_str());
-                G->inv.slots[i] = id ? ItemStack{id, c, dmg} : ItemStack{};
+                G->inv.slots[i] = id ? ItemStack{id, c, tmp.damage, tmp.imbue} : ItemStack{};
             }
         }
     }
     G->pendingDimension = "overworld";
     if (ver >= 3) { std::string d = r.str(); if (r.ok() && !d.empty()) G->pendingDimension = d; }
-    if (ver >= 4) for (auto& s : G->armor) { std::string n = r.str(); u16 dmg = (u16)r.var(); u16 id = G->items.id(n); s = id ? ItemStack{id, 1, dmg} : ItemStack{}; }
+    if (ver >= 4) for (auto& s : G->armor) { std::string n = r.str(); ItemStack tmp; readStackDamage(r, tmp); u16 id = G->items.id(n); s = id ? ItemStack{id, 1, tmp.damage, tmp.imbue} : ItemStack{}; }
+    G->insight = {};
+    if (ver >= 5) { G->insight.level = (int)std::min<u64>(r.var(), 100000); G->insight.points = (int)std::min<u64>(r.var(), 1000000); G->imbueSeed = r.u32_(); }
     return r.ok();
 }
 
@@ -85,6 +88,12 @@ void breakAt(const BlockPos& pos, bool withDrops) {
         G->particles.blockDebris(pos, G->renderer.textures().face(s, FACE_NZ), d.tint == Tint::None ? 0xFFFFFFFFu : rgba(120, 175, 80), 24, G->rng);
     if (withDrops) {
         auto drops = blockDrops(s, G->reg, G->items, G->recipes, G->held(), G->rng);
+        if (int xp = insightForBlock(d); xp > 0 && !drops.empty() && !G->creative()) {
+            gainInsight(xp);
+            const ItemStack& held = G->inv.slots[G->hotbarSel];
+            if (int extra = bountifulExtra(held, G->rng); extra > 0 && drops[0].item != G->items.forBlockType(d.index))   // never duplicates the ore block itself
+                drops[0].count = (u8)std::min<int>(drops[0].count + extra, G->items.maxStack(drops[0].item));
+        }
         for (auto& it : drops) G->entities->spawnItem({pos.x + 0.5f, pos.y + 0.3f, pos.z + 0.5f}, it, G->rng);
     }
     // things that cannot stand on their own fall with their support
@@ -102,6 +111,7 @@ void damageHeldTool() {
     if (s.empty()) return;
     const ItemDef& d = G->items.def(s.item);
     if (d.durability <= 0) return;
+    if (enduringSavesWear(s, G->rng)) return;
     if (++s.damage >= d.durability) { s = {}; showStatus(d.name + " broke"); }
 }
 
@@ -220,15 +230,24 @@ int armorPoints() { int p = 0; for (auto& a : G->armor) if (!a.empty()) p += G->
 float applyArmor(float dmg) {
     int pts = armorPoints();
     if (pts == 0 || dmg <= 0) return dmg;
+    float reduction = std::min(0.8f, pts * 0.04f + wardingReduction(G->armor, 4));   // up to 80%
     for (auto& a : G->armor) {   // every piece wears a little per hit
-        if (a.empty()) continue;
+        if (a.empty() || enduringSavesWear(a, G->rng)) continue;
         const ItemDef& d = G->items.def(a.item);
         if (++a.damage >= d.durability) { showStatus(d.name + " broke"); a = {}; }
     }
-    return dmg * (1.0f - pts * 0.04f);   // up to 80% reduction at 20 points
+    return dmg * (1.0f - reduction);
 }
 
 void showStatus(const std::string& s) { G->status = s; G->statusUntil = G->now + 3; }
+
+void gainInsight(int points) {
+    if (points <= 0 || G->creative()) return;
+    int before = G->insight.level;
+    G->insight.add(points);
+    sfx("pickup", G->insight.level > before ? 0.9f : 0.25f);
+    if (G->insight.level > before) showStatus("Insight level " + std::to_string(G->insight.level));
+}
 
 bool appInit(std::string* err) {
     if (!G->reg.loadFile(dataFile("blocks.json").string(), err)) return false;
@@ -465,6 +484,7 @@ bool endSession(bool force) {
 void respawn() {
     if (G->dimension != "overworld") { std::string err; enterDimension("overworld", surfaceSpawn(), false, &err); }
     G->stats.respawn();
+    G->insight = {};   // insight is lost on death
     if (G->playerModel >= 0) G->playerAnim.bind(&G->mobReg.model(G->playerModel), &G->playerClips);   // leave the death pose
     G->player.pos = surfaceSpawn(); G->player.vel = {}; G->player.prevPos = G->player.pos; G->player.fallDistance = 0;
     G->playerReady = false;   // re-run the "find surface" step once the spawn chunk is loaded
@@ -664,7 +684,10 @@ void simulateTick() {
         ProjectileHooks h;
         h.hitMob = [](Mob& m, float dmg, Vec3 dir, bool fromPlayer) {
             MobContext mc = mobContext();
-            if (G->mobs->hurt(m, dmg, dir, G->rng, &mc, fromPlayer)) sfx3d(m.alive() ? "mob_hurt" : "mob_death", m.pos + Vec3(0, 0.8f, 0), SoundCat::Creatures);
+            if (G->mobs->hurt(m, dmg, dir, G->rng, &mc, fromPlayer)) {
+                sfx3d(m.alive() ? "mob_hurt" : "mob_death", m.pos + Vec3(0, 0.8f, 0), SoundCat::Creatures);
+                if (!m.alive() && fromPlayer && !m.baby()) { const MobDef& md = G->mobReg.def(m.type); gainInsight(insightForCreature(md.health, md.behavior == MobBehavior::Hostile)); }
+            }
             if (!m.alive()) G->particles.puff(m.pos, 12, rgba(220, 220, 220, 220), G->rng);
         };
         h.hitPlayer = [](float dmg, Vec3 dir) {
@@ -765,11 +788,11 @@ bool attackMob() {
     if (!m) return false;
     if (G->target.hit && G->target.distance < md) return false;   // a block is in the way
     const ItemDef* h = G->held();
-    float dmg = h ? h->damage : 1.0f;
+    float dmg = (h ? h->damage : 1.0f) + (h ? keenBonus(G->inv.slots[G->hotbarSel]) : 0.0f);
     MobContext ctx = mobContext();
     if (G->mobs->hurt(*m, dmg, G->player.look(), G->rng, &ctx, true)) {
         sfx3d(m->alive() ? "mob_hurt" : "mob_death", m->pos + Vec3(0, 0.8f, 0), SoundCat::Creatures);
-        if (!m->alive()) G->particles.puff(m->pos, 12, rgba(220, 220, 220, 220), G->rng);
+        if (!m->alive()) { G->particles.puff(m->pos, 12, rgba(220, 220, 220, 220), G->rng); const MobDef& md = G->mobReg.def(m->type); if (!m->baby()) gainInsight(insightForCreature(md.health, md.behavior == MobBehavior::Hostile)); }
         G->stats.exhaust(0.1f);
         if (h && h->durability > 0) { damageHeldTool(); if (h->tool != ToolType::Sword) damageHeldTool(); }
     }
@@ -789,6 +812,7 @@ void updateInteraction(float dt) {
         return;
     }
     float secs = breakSeconds(d, G->held(), G->player.onGround || G->player.flying, G->player.headInFluid);
+    if (const ItemDef* hd = G->held(); secs > 0 && hd && hd->tool != ToolType::None && hd->tool == d.tool) secs /= swiftMultiplier(G->inv.slots[G->hotbarSel]);
     if (secs < 0) return;
     if ((G->digTimer -= dt) <= 0) {
         G->digTimer = 0.25f; sfx3d("dig_" + d.sound, {t.x + 0.5f, t.y + 0.5f, t.z + 0.5f}, SoundCat::Blocks, 0.6f);
@@ -827,6 +851,7 @@ void clickUse() {
                     Vec3 d = pl.eye() - at;
                     G->entities->spawnItem(at + Vec3(0, 0.2f, 0), got, G->rng, {d.x * 0.1f, d.y * 0.1f + std::sqrt(length(d)) * 0.08f, d.z * 0.1f});
                     sfx3d("splash", at, SoundCat::Blocks, 0.6f);
+                    gainInsight(1 + G->rng.range(3));
                     damageHeldTool();
                 }
             } else {
@@ -883,6 +908,7 @@ void clickUse() {
             if (!G->world->blockEntity(G->openBlock)) G->world->ensureBlockEntity(G->openBlock, d.name == "hopper" ? BE_HOPPER : BE_DROPPER)->items.resize(containerSlots(G->reg, s));
             openScreen(Screen::Chest); return;
         }
+        if (d.name == "imbuing_altar") { G->openBlock = G->target.block; openScreen(Screen::Imbue); return; }
         if (d.has(BF_INTERACT_KILN)) { G->openBlock = G->target.block; G->world->ensureBlockEntity(G->openBlock, BE_KILN)->items.resize(KILN_SLOTS); openScreen(Screen::Kiln); return; }
         Vec3 tc{G->target.block.x + 0.5f, G->target.block.y + 0.5f, G->target.block.z + 0.5f};
         if (d.name == "bedroll") {
