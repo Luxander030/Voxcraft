@@ -300,6 +300,28 @@ the world only through `World` and the `BlockBehaviors` hooks (`containerSignal`
 - Shaders are hand-written MSL and HLSL in `src/app/shaders.h`, with identical maths.
 - UI: one transient vertex buffer per frame, one draw call.
 
+## Multiplayer-ready architecture (protocol foundation only)
+Voxcraft is single-player. There is no transport, server loop, interpolation or client
+prediction, and multiplayer is not claimed. What exists is the wire format for an authoritative
+server (`src/net/protocol.h`), built and tested now so game state can be designed around it:
+- **Framing:** `[length varint][type u8][payload]`. `FrameReader` reassembles fragmented streams
+  and rejects oversized (> 1 MiB), unknown or malformed frames without crashing. Every read is
+  bounds-checked, and the reader is fuzzed with 2,000 random and mutated streams. Client floats
+  are rejected when non-finite.
+- **Chunks travel as their sparse save record.** The client regenerates terrain from `WorldInfo`
+  (seed, generator version and settings), which deterministic generation makes exact. An
+  unmodified chunk costs 13 bytes against 128 KiB raw, and 20 edits cost 63 bytes.
+- **Names, not ids:** block states and entity types are interned in a per-session `StringTable`
+  and announced with `DefineString` the first time. This keeps clients independent of registry
+  order across builds, like the save format.
+- **Entities:** positions quantized to 1/32 block, angles to 1.4°; the server is authoritative
+  and clients send `PlayerInput` (sequence-numbered for future reconciliation).
+
+The intended split: World, block behaviours, creatures and inventories on the server; rendering,
+audio and UI on the client. The single-player game already funnels block edits through
+`World::setBlock` and creature state through `MobSystem`, which are the points a server would
+broadcast from.
+
 ## Profiling
 `core/profiler.h` keeps relaxed-atomic counters and microsecond timers (generation, lighting,
 meshing, record load, save). The F3 overlay adds samples taken once per second:

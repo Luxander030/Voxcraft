@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Network protocol foundation (not multiplayer)
+- New `src/net/protocol`: versioned message framing with stream reassembly, a per-session string
+  table for block and entity names, and messages for handshake, world info, chunk data, block
+  updates, entity state/removal, player input and chat. Malformed input fails cleanly and is
+  fuzz-tested.
+- Chunks are sent as their sparse save records on top of deterministic regeneration: an
+  unmodified chunk is 13 bytes on the wire against 128 KiB raw.
+- No transport or server exists yet; the game remains single-player.
+- Tests: `net_messages_round_trip_through_fragmented_stream`, `net_string_table_defines_names_once`,
+  `net_malformed_and_fuzzed_input_never_crashes`, `net_unmodified_chunks_are_nearly_free_on_the_wire`.
+
 ### Profiling and allocation diet
 - F3 overlay: GPU frame time (Metal timestamps; "n/a" on D3D11), process CPU %, heap allocations per
   second, world size on disk, texture VRAM, average record load time and light-update counters. The
