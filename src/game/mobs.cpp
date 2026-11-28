@@ -126,8 +126,8 @@ Mob& MobSystem::spawn(u16 type, Vec3 pos, Rng& rng) {
 
 void MobSystem::move(const World& w, Mob& m, const MobDef& d) {
     BlockState feetS = w.getBlock((int)std::floor(m.pos.x), (int)std::floor(m.pos.y + 0.2f), (int)std::floor(m.pos.z));
-    bool inFluid = w.reg.fluid(feetS);
-    m.inWater = inFluid && !w.reg.def(feetS).has(BF_HOT);
+    bool inFluid = w.reg.fluid(feetS) || w.reg.waterlogged(feetS);
+    m.inWater = w.reg.hasWater(feetS);
     if (d.flying && m.alive()) m.vel.y *= 0.85f;   // fliers hold altitude (vertical intent set by the AI)
     else if (d.aquatic && m.inWater) m.vel.y *= 0.85f;   // neutrally buoyant: the AI steers vertically
     else m.vel.y = inFluid ? std::min(m.vel.y * 0.8f + 0.03f, 0.08f) : std::max((m.vel.y - 0.078f) * 0.98f, -3.0f);
@@ -368,7 +368,7 @@ void MobSystem::tick(MobContext& ctx, Rng& rng) {
 // nearby player, never steer out of the water; on land they flop about and suffocate slowly.
 void MobSystem::swimAI(MobContext& ctx, Mob& m, const MobDef& d, Rng& rng, float distP) {
     const World& w = ctx.world;
-    auto water = [&](Vec3 p) { BlockState s = w.getBlock((int)std::floor(p.x), (int)std::floor(p.y), (int)std::floor(p.z)); return w.reg.fluid(s) && !w.reg.def(s).has(BF_HOT); };
+    auto water = [&](Vec3 p) { return w.reg.hasWater(w.getBlock((int)std::floor(p.x), (int)std::floor(p.y), (int)std::floor(p.z))); };
     if (!m.inWater) {
         m.hasSwimGoal = false;
         if (m.onGround && rng.range(12) == 0) {   // flop

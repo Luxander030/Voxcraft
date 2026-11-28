@@ -79,7 +79,7 @@ void Player::tick(const World& w, const PlayerInput& in) {
         for (int z = (int)std::floor(b.min.z); z <= (int)std::floor(b.max.z - 1e-5f); z++)
             for (int x = (int)std::floor(b.min.x); x <= (int)std::floor(b.max.x - 1e-5f); x++) {
                 BlockState s = w.getBlock(x, y, z);
-                if (w.reg.fluid(s)) { inFluid = true; if (y == (int)std::floor(eye().y)) headInFluid = true; }
+                if (w.reg.fluid(s) || w.reg.waterlogged(s)) { inFluid = true; if (y == (int)std::floor(eye().y)) headInFluid = true; }
                 if (w.reg.def(s).has(BF_CLIMBABLE)) onClimbable = true;
             }
 

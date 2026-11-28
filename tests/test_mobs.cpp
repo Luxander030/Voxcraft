@@ -187,7 +187,7 @@ TEST(mobs_aquatic_swims_stays_in_water_and_suffocates_on_land) {
     REQUIRE(gf != 0xFFFF);
     CHECK(mobs().def(gf).aquatic);
     ms.spawn(gf, {0.5f, 2.5f, 0.5f}, rng);
-    Vec3 start = ms.mobs[0].pos; float travelled = 0;
+    float travelled = 0;
     for (int i = 0; i < 1200; i++) {
         ms.tick(ctx, rng);
         const Mob& m = ms.mobs[0];

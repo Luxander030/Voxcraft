@@ -84,10 +84,11 @@ bool BlockRegistry::load(const Json& root, std::string* err) {
         defs_.push_back(std::move(d));
     }
     size_t n = stateBlock_.size();
-    opaque_.assign(n, 0); solid_.assign(n, 0); light_.assign(n, 0); opacity_.assign(n, 0); fluid_.assign(n, 0);
+    opaque_.assign(n, 0); solid_.assign(n, 0); light_.assign(n, 0); opacity_.assign(n, 0); fluid_.assign(n, 0); wlog_.assign(n, 0);
     for (size_t s = 0; s < n; s++) {
         const BlockDef& d = defs_[stateBlock_[s]];
         opaque_[s] = d.opaque; solid_[s] = d.solid; light_[s] = d.light; opacity_[s] = d.opacity; fluid_[s] = d.has(BF_FLUID);
+        if (int wp = d.propIndex("waterlogged"); wp >= 0) wlog_[s] = ((s - d.base) / d.props[wp].stride) % d.props[wp].count ? 1 : 2;
     }
     // state-dependent overrides
     auto setLight = [&](const char* blk, const char* prop, int val, u8 light) {
@@ -101,6 +102,9 @@ bool BlockRegistry::load(const Json& root, std::string* err) {
         int pi = ph->propIndex("extended");
         for (int i = 0; i < ph->stateCount; i++) { BlockState s = (BlockState)(ph->base + i); if (getProp(s, pi)) { opacity_[s] = 0; } }
     }
+    if (const BlockDef* wd = byName("water"); wd) { waterBase_ = wd->base; waterCount_ = wd->stateCount; }
+    // waterlogged shapes dim light like the water they hold
+    for (size_t st = 0; st < n; st++) if (wlog_[st] == 1 && waterCount_) opacity_[st] = std::max(opacity_[st], opacity_[waterBase_]);
     buildShapes();
     return true;
 }

@@ -99,6 +99,13 @@ public:
     u8 opacity(BlockState s) const { return opacity_[s]; }
     bool isAir(BlockState s) const { return s == AIR; }
     bool fluid(BlockState s) const { return fluid_[s] != 0; }
+    // Waterlogging: shapes with a "waterlogged" property can hold a water source inside them.
+    bool waterlogged(BlockState s) const { return wlog_[s] == 1; }
+    bool canWaterlog(BlockState s) const { return wlog_[s] != 0 && !(boxedSlabDouble(s)); }   // a double slab is a full block
+    BlockState withWaterlogged(BlockState s, bool on) const { return wlog_[s] ? withProp(s, "waterlogged", on ? 1 : 0) : s; }
+    // True for water blocks (any level) and waterlogged shapes: swimming, drowning, fish.
+    bool hasWater(BlockState s) const { return wlog_[s] == 1 || (fluid_[s] && s >= waterBase_ && s < waterBase_ + waterCount_); }
+    BlockState waterSource() const { return waterBase_; }
     // Building shapes (isBoxedShape): visual boxes and collision boxes, precomputed per state.
     bool boxed(BlockState s) const { return boxed_[s] != 0; }
     ShapeSpan renderBoxes(BlockState s) const { u32 r = renderRange_[s]; return {boxes_.data() + (r >> 4), (int)(r & 15)}; }
@@ -108,6 +115,9 @@ private:
     std::vector<BlockDef> defs_;
     std::vector<u16> stateBlock_;
     std::vector<u8> opaque_, solid_, light_, opacity_, fluid_, boxed_;
+    std::vector<u8> wlog_;            // 0 = cannot waterlog, 1 = waterlogged, 2 = waterloggable but dry
+    BlockState waterBase_ = 0; u16 waterCount_ = 0;
+    bool boxedSlabDouble(BlockState s) const { const BlockDef& d = def(s); return d.shape == BlockShape::Slab && getProp(s, "type") == 2; }
     std::vector<ShapeBox> boxes_;
     std::vector<u32> renderRange_, collRange_;   // (offset << 4) | count into boxes_
     void buildShapes();

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Waterlogging
+- Slabs, stairs, fences, glass panes, walls, trapdoors, fence gates and ladders can hold water.
+  Placing one into still water keeps the water inside it, and a water bucket fills a dry one. An
+  empty bucket drains it, and breaking it leaves the water behind. Flowing water is pushed aside,
+  and stacking a second slab displaces the water.
+- A waterlogged shape behaves as a water source: water flows out of it, two of them renew the water
+  between them, and lava next to it hardens. Flowing water never overwrites a shape.
+- Swimming, drowning and fish treat waterlogged shapes as water. The water inside renders with the
+  same smooth surface as other water and joins neighbouring water seamlessly.
+- Saves store block names, so worlds from before this change load unchanged (shapes are dry).
+- New test `storage_generation_content_golden_all_versions`: a content-level hash of generated terrain
+  for every generator version. It hashes block names and non-default property values, so it is
+  immune to state-id renumbering. It confirms that generation is unchanged by this release.
+- Tests: `waterlog_registry_states_and_names`, `waterlog_placing_into_still_water_holds_it`,
+  `waterlog_shape_is_a_source_that_flows_out_and_is_never_overwritten`, `waterlog_meets_lava_and_persists`,
+  `waterlog_renders_water_inside_the_shape`.
+
 ### Neutral and aquatic creatures
 - New neutral behaviour class. Bristlebacks (stocky tusked foragers, OpenSCAD model, quadruped rig)
   roam grassy ground in herds of 2-3 and ignore the player until struck. Then the struck

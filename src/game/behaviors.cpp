@@ -28,6 +28,7 @@ BlockBehaviors::~BlockBehaviors() { w_.onNeighborChanged = nullptr; w_.onSchedul
 
 bool BlockBehaviors::canFlowInto(BlockState s, u16 fluidIdx) const {
     if (s == AIR) return true;
+    if (fluidIdx == waterIdx_ && w_.reg.waterlogged(s)) return true;   // already full: fluidLevel() reports a source
     const BlockDef& d = w_.reg.def(s);
     if (d.index == fluidIdx) return true;
     return d.has(BF_REPLACEABLE) && !d.has(BF_FLUID);
@@ -57,6 +58,7 @@ void BlockBehaviors::processUpdate(const BlockPos& p, const BlockPos& from) {
     BlockState s = w_.getBlock(p);
     if (s == AIR) return;
     const BlockDef& d = w_.reg.def(s);
+    if (w_.reg.waterlogged(s)) w_.scheduleTick(p, s, WATER_DELAY);   // the water inside flows out
     if (d.has(BF_CIRCUIT) && circuitUpdate(p, s, from)) return;
     if (isBoxedShape(d.shape)) { buildingNeighborUpdate(w_, p, [this](const BlockPos& q) { return inputPower(q); }); return; }
     if (d.shape == BlockShape::Rail) { railNeighborUpdate(w_, p, [this](const BlockPos& q) { return inputPower(q); }); return; }
@@ -73,35 +75,37 @@ void BlockBehaviors::processUpdate(const BlockPos& p, const BlockPos& from) {
 
 void BlockBehaviors::scheduled(const BlockPos& p, BlockState s) {
     const BlockDef& d = w_.reg.def(s);
+    if (w_.reg.waterlogged(s)) fluidTick(p, s);   // never changes the cell itself, so other behaviour still runs
     if (d.has(BF_CIRCUIT)) { circuitTick(p, s); return; }
     if (d.index == waterIdx_ || d.index == lavaIdx_) fluidTick(p, s);
     else if (d.has(BF_GRAVITY)) fallTick(p, s);
 }
 
 void BlockBehaviors::fluidTick(const BlockPos& p, BlockState s) {
-    const u16 F = w_.reg.def(s).index;
+    const bool logged = w_.reg.waterlogged(s);   // a waterlogged shape is a permanent water source
+    const u16 F = logged ? waterIdx_ : w_.reg.def(s).index;
     const bool lava = F == lavaIdx_;
     const int drop = lava ? 2 : 1, delay = lava ? LAVA_DELAY : WATER_DELAY;
     const BlockState base = lava ? cb.lava : cb.water;
-    int lvl = level(s);
+    int lvl = logged ? 0 : level(s);
 
     // 1. Re-evaluate a non-source cell from its feeders.
     if (lvl != 0) {
         int want = 99;
         BlockState above = w_.getBlock({p.x, p.y + 1, p.z});
-        if (isFluid(above, F)) want = 8;
+        if (fluidLevel(above, F) >= 0) want = 8;
         else {
             int sources = 0;
             for (auto& d : HORIZ) {
                 BlockState n = w_.getBlock(p + d);
-                if (!isFluid(n, F)) continue;
-                int nl = level(n);
+                int nl = fluidLevel(n, F);
+                if (nl < 0) continue;
                 if (nl == 0) sources++;
                 int eff = (nl == 0 || nl >= 8) ? 0 : nl;
                 want = std::min(want, eff + drop);
             }
             BlockState below = w_.getBlock({p.x, p.y - 1, p.z});
-            if (!lava && sources >= 2 && (w_.reg.solid(below) || (isFluid(below, F) && level(below) == 0))) want = 0;   // renewable water
+            if (!lava && sources >= 2 && (w_.reg.solid(below) || fluidLevel(below, F) == 0)) want = 0;   // renewable water
         }
         // Support got weaker (or vanished): drain immediately instead of creeping up one level per
         // tick. Mutually-feeding flowing cells would otherwise count slowly to infinity; cells that
@@ -119,7 +123,7 @@ void BlockBehaviors::fluidTick(const BlockPos& p, BlockState s) {
     for (auto& d : ALL6) {
         BlockPos q = p + d; BlockState n = w_.getBlock(q);
         u16 other = lava ? waterIdx_ : lavaIdx_;
-        if (!isFluid(n, other)) continue;
+        if (fluidLevel(n, other) < 0) continue;
         BlockPos lavaPos = lava ? p : q; BlockState lavaState = lava ? s : n;
         if (d.y == -1 && !lava) continue;   // water above lava: lava hardens via the lava's own tick
         w_.setBlock(lavaPos, level(lavaState) == 0 ? cb.slate : cb.cobblestone);
@@ -130,11 +134,12 @@ void BlockBehaviors::fluidTick(const BlockPos& p, BlockState s) {
     BlockPos down{p.x, p.y - 1, p.z};
     BlockState below = w_.getBlock(down);
     if (p.y > 0 && canFlowInto(below, F)) {
-        if (!(isFluid(below, F) && (level(below) == 0 || level(below) == 8))) {
+        int bl = fluidLevel(below, F);
+        if (!(bl == 0 || bl == 8)) {
             BlockState fall = w_.reg.withProp(base, lvlProp_, 8);
             if (w_.setBlock(down, fall)) w_.scheduleTick(down, fall, delay);
         }
-        if (!isFluid(below, F) || level(below) != 0) return;
+        if (bl != 0) return;
     }
     int eff = (lvl == 0 || lvl >= 8) ? 0 : lvl;
     int next = eff + drop;
@@ -142,7 +147,7 @@ void BlockBehaviors::fluidTick(const BlockPos& p, BlockState s) {
     for (auto& d : HORIZ) {
         BlockPos q = p + d; BlockState n = w_.getBlock(q);
         if (!canFlowInto(n, F)) continue;
-        if (isFluid(n, F)) { int nl = level(n); if (nl == 0 || nl >= 8 || nl <= next) continue; }
+        if (int nl = fluidLevel(n, F); nl >= 0) { if (nl == 0 || nl >= 8 || nl <= next) continue; }
         BlockState ns = w_.reg.withProp(base, lvlProp_, next);
         if (w_.setBlock(q, ns)) w_.scheduleTick(q, ns, delay);
     }

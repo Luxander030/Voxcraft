@@ -109,13 +109,69 @@ u32 tintFor(const BlockDef& d, const Padded& p, int x, int z, int face) {
     }
 }
 
+// Fluid type in a cell (block index of the fluid), treating waterlogged shapes as water; 0xFFFF if none.
+u16 fluidIndexOf(const BlockRegistry& reg, BlockState s) {
+    if (reg.waterlogged(s)) return reg.def(reg.waterSource()).index;
+    return (s != AIR && reg.fluid(s)) ? reg.def(s).index : (u16)0xFFFF;
+}
+
 int fluidHeight(const BlockRegistry& reg, const Padded& p, int x, int y, int z) {
     BlockState s = p.b[pidx(x, y, z)];
-    const BlockDef& d = reg.def(s);
-    if (reg.def(p.b[pidx(x, y + 1, z)]).index == d.index) return 16;
+    u16 fi = fluidIndexOf(reg, s);
+    if (fluidIndexOf(reg, p.b[pidx(x, y + 1, z)]) == fi) return 16;
+    if (reg.waterlogged(s)) return 14;   // a held water source
     int lvl = reg.getProp(s, "level");
     if (lvl == 0 || lvl >= 8) return 14;
     return std::max(2, 14 - 2 * lvl);
+}
+
+// Fluid volume for one cell: smooth surface where each top corner takes the mean height of the
+// fluid cells sharing it (full height if any of them has the same fluid above), so flows slope
+// continuously. Used for fluid blocks and for the water held inside waterlogged shapes.
+void emitFluidCell(const MeshContext& ctx, const Padded& p, Emitter& em, int x, int y, int z, const BlockDef& fd, BlockState fluidState) {
+    const BlockRegistry& reg = *ctx.reg;
+    const int i = pidx(x, y, z);
+    const u8 sky = p.sky[i], blk = p.blk[i];
+    const int X = x * 16, Y = y * 16, Z = z * 16;
+    const int ml = mlOf(fd);
+    u32 tint = tintFor(fd, p, x, z, FACE_PY);
+    auto same = [&](int xx, int yy, int zz) { return fluidIndexOf(reg, p.b[pidx(xx, yy, zz)]) == fd.index; };
+    int hc[4];   // corners: (x0,z0) (x1,z0) (x1,z1) (x0,z1)
+    const int ccx[4] = {0, 1, 1, 0}, ccz[4] = {0, 0, 1, 1};
+    for (int k = 0; k < 4; k++) {
+        int sum = 0, n = 0; bool full = false;
+        for (int dz = ccz[k] - 1; dz <= ccz[k]; dz++) for (int dx = ccx[k] - 1; dx <= ccx[k]; dx++) {
+            int xx = x + dx, zz = z + dz;
+            if (!same(xx, y, zz)) continue;
+            if (same(xx, y + 1, zz)) full = true;
+            sum += fluidHeight(reg, p, xx, y, zz); n++;
+        }
+        hc[k] = full ? 16 : (n ? (sum + n / 2) / n : 14);
+    }
+    int layer = ctx.tex->face(fluidState, 0);
+    auto lightOf = [&](int f, u8& s, u8& bl) {
+        int ni = pidx(x + DIR[f][0], y + DIR[f][1], z + DIR[f][2]);
+        s = std::max(sky, p.opq[ni] ? sky : p.sky[ni]); bl = std::max(blk, p.opq[ni] ? blk : p.blk[ni]);
+    };
+    auto emit = [&](int f, int (&q)[4][3], const int (&uv)[4][2]) {
+        for (auto& v : q) { v[0] += X; v[1] += Y; v[2] += Z; }
+        u8 fs, fb; lightOf(f, fs, fb);
+        em.flatQuad(ml, q, uv, f, layer, fs, fb, tint, false);
+    };
+    auto visible = [&](int f) {
+        int ni = pidx(x + DIR[f][0], y + DIR[f][1], z + DIR[f][2]);
+        return !same(x + DIR[f][0], y + DIR[f][1], z + DIR[f][2]) && (!p.opq[ni] || f == FACE_PY);
+    };
+    if (visible(FACE_PY) && !(hc[0] == 16 && hc[1] == 16 && hc[2] == 16 && hc[3] == 16 && p.opq[pidx(x, y + 1, z)])) {
+        int q[4][3] = {{0, hc[0], 0}, {0, hc[3], 16}, {16, hc[2], 16}, {16, hc[1], 0}};
+        const int uv[4][2] = {{0, 0}, {0, 16}, {16, 16}, {16, 0}};
+        emit(FACE_PY, q, uv);
+    }
+    if (visible(FACE_NY)) { int q[4][3] = {{0, 0, 0}, {16, 0, 0}, {16, 0, 16}, {0, 0, 16}}; const int uv[4][2] = {{0, 0}, {16, 0}, {16, 16}, {0, 16}}; emit(FACE_NY, q, uv); }
+    if (visible(FACE_NX)) { int q[4][3] = {{0, 0, 0}, {0, 0, 16}, {0, hc[3], 16}, {0, hc[0], 0}}; const int uv[4][2] = {{0, 16}, {16, 16}, {16, 16 - hc[3]}, {0, 16 - hc[0]}}; emit(FACE_NX, q, uv); }
+    if (visible(FACE_PX)) { int q[4][3] = {{16, 0, 0}, {16, hc[1], 0}, {16, hc[2], 16}, {16, 0, 16}}; const int uv[4][2] = {{16, 16}, {16, 16 - hc[1]}, {0, 16 - hc[2]}, {0, 16}}; emit(FACE_PX, q, uv); }
+    if (visible(FACE_NZ)) { int q[4][3] = {{0, 0, 0}, {0, hc[0], 0}, {16, hc[1], 0}, {16, 0, 0}}; const int uv[4][2] = {{16, 16}, {16, 16 - hc[0]}, {0, 16 - hc[1]}, {0, 16}}; emit(FACE_NZ, q, uv); }
+    if (visible(FACE_PZ)) { int q[4][3] = {{0, 0, 16}, {16, 0, 16}, {16, hc[2], 16}, {0, hc[3], 16}}; const int uv[4][2] = {{0, 16}, {16, 16}, {16, 16 - hc[2]}, {0, 16 - hc[3]}}; emit(FACE_PZ, q, uv); }
 }
 
 void cubeFaces(const MeshContext& ctx, const Padded& p, Emitter& em) {
@@ -203,6 +259,7 @@ void specialShapes(const MeshContext& ctx, const Padded& p, Emitter& em) {
         if (b == AIR) continue;
         const BlockDef& d = reg.def(b);
         if (d.shape == BlockShape::Cube || d.shape == BlockShape::None) continue;
+        if (reg.waterlogged(b)) emitFluidCell(ctx, p, em, x, y, z, reg.def(reg.waterSource()), reg.waterSource());   // the water it holds
         int ml = mlOf(d);
         u8 sky = p.sky[i], blk = p.blk[i];
         u16 tex[6]; for (int f = 0; f < 6; f++) tex[f] = ctx.tex->face(b, f);
@@ -247,49 +304,9 @@ void specialShapes(const MeshContext& ctx, const Padded& p, Emitter& em) {
             em.flatQuad(ml, pos, uv, FACE_PY, tex[FACE_PY], sky, blk, 0xFFFFFF, sh >= 2 && sh <= 5);
             break;
         }
-        case BlockShape::Fluid: {
-            // Smooth surface: each top corner takes the mean height of the fluid cells sharing it
-            // (full height if any of them has the same fluid above), so flows slope continuously.
-            u32 tint = tintFor(d, p, x, z, FACE_PY);
-            auto same = [&](int xx, int yy, int zz) { BlockState q = p.b[pidx(xx, yy, zz)]; return q != AIR && reg.def(q).index == d.index; };
-            int hc[4];   // corners: (x0,z0) (x1,z0) (x1,z1) (x0,z1)
-            const int ccx[4] = {0, 1, 1, 0}, ccz[4] = {0, 0, 1, 1};
-            for (int k = 0; k < 4; k++) {
-                int sum = 0, n = 0; bool full = false;
-                for (int dz = ccz[k] - 1; dz <= ccz[k]; dz++) for (int dx = ccx[k] - 1; dx <= ccx[k]; dx++) {
-                    int xx = x + dx, zz = z + dz;
-                    if (!same(xx, y, zz)) continue;
-                    if (same(xx, y + 1, zz)) full = true;
-                    sum += fluidHeight(reg, p, xx, y, zz); n++;
-                }
-                hc[k] = full ? 16 : (n ? (sum + n / 2) / n : 14);
-            }
-            int layer = tex[0];
-            auto lightOf = [&](int f, u8& s, u8& bl) {
-                int ni = pidx(x + DIR[f][0], y + DIR[f][1], z + DIR[f][2]);
-                s = std::max(sky, p.opq[ni] ? sky : p.sky[ni]); bl = std::max(blk, p.opq[ni] ? blk : p.blk[ni]);
-            };
-            auto emit = [&](int f, int (&q)[4][3], const int (&uv)[4][2]) {
-                for (auto& v : q) { v[0] += X; v[1] += Y; v[2] += Z; }
-                u8 fs, fb; lightOf(f, fs, fb);
-                em.flatQuad(ml, q, uv, f, layer, fs, fb, tint, false);
-            };
-            auto visible = [&](int f) {
-                int ni = pidx(x + DIR[f][0], y + DIR[f][1], z + DIR[f][2]);
-                return !same(x + DIR[f][0], y + DIR[f][1], z + DIR[f][2]) && (!p.opq[ni] || f == FACE_PY);
-            };
-            if (visible(FACE_PY) && !(hc[0] == 16 && hc[1] == 16 && hc[2] == 16 && hc[3] == 16 && p.opq[pidx(x, y + 1, z)])) {
-                int q[4][3] = {{0, hc[0], 0}, {0, hc[3], 16}, {16, hc[2], 16}, {16, hc[1], 0}};
-                const int uv[4][2] = {{0, 0}, {0, 16}, {16, 16}, {16, 0}};
-                emit(FACE_PY, q, uv);
-            }
-            if (visible(FACE_NY)) { int q[4][3] = {{0, 0, 0}, {16, 0, 0}, {16, 0, 16}, {0, 0, 16}}; const int uv[4][2] = {{0, 0}, {16, 0}, {16, 16}, {0, 16}}; emit(FACE_NY, q, uv); }
-            if (visible(FACE_NX)) { int q[4][3] = {{0, 0, 0}, {0, 0, 16}, {0, hc[3], 16}, {0, hc[0], 0}}; const int uv[4][2] = {{0, 16}, {16, 16}, {16, 16 - hc[3]}, {0, 16 - hc[0]}}; emit(FACE_NX, q, uv); }
-            if (visible(FACE_PX)) { int q[4][3] = {{16, 0, 0}, {16, hc[1], 0}, {16, hc[2], 16}, {16, 0, 16}}; const int uv[4][2] = {{16, 16}, {16, 16 - hc[1]}, {0, 16 - hc[2]}, {0, 16}}; emit(FACE_PX, q, uv); }
-            if (visible(FACE_NZ)) { int q[4][3] = {{0, 0, 0}, {0, hc[0], 0}, {16, hc[1], 0}, {16, 0, 0}}; const int uv[4][2] = {{16, 16}, {16, 16 - hc[0]}, {0, 16 - hc[1]}, {0, 16}}; emit(FACE_NZ, q, uv); }
-            if (visible(FACE_PZ)) { int q[4][3] = {{0, 0, 16}, {16, 0, 16}, {16, hc[2], 16}, {0, hc[3], 16}}; const int uv[4][2] = {{0, 16}, {16, 16}, {16, 16 - hc[2]}, {0, 16 - hc[3]}}; emit(FACE_PZ, q, uv); }
+        case BlockShape::Fluid:
+            emitFluidCell(ctx, p, em, x, y, z, d, b);
             break;
-        }
         case BlockShape::Slab: case BlockShape::Stairs: case BlockShape::Fence: case BlockShape::Pane:
         case BlockShape::Door: case BlockShape::Trapdoor: case BlockShape::FenceGate: case BlockShape::Wall: {
             // Building shapes: their precomputed boxes. A face lying on the block boundary is

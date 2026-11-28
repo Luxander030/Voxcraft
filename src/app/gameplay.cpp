@@ -79,7 +79,7 @@ void breakAt(const BlockPos& pos, bool withDrops) {
     if (s == AIR) return;
     const BlockDef& d = G->reg.def(s);
     if (BlockEntity* be = G->world->blockEntity(pos)) spill(pos, be->items);
-    G->world->setBlock(pos, AIR);
+    G->world->setBlock(pos, G->reg.waterlogged(s) ? G->reg.waterSource() : AIR);   // the water it held stays behind
     sfx3d("break_" + d.sound, {pos.x + 0.5f, pos.y + 0.5f, pos.z + 0.5f}, SoundCat::Blocks);
     if (d.shape != BlockShape::Fluid && d.shape != BlockShape::None)
         G->particles.blockDebris(pos, G->renderer.textures().face(s, FACE_NZ), d.tint == Tint::None ? 0xFFFFFFFFu : rgba(120, 175, 80), 24, G->rng);
@@ -171,6 +171,7 @@ bool placeHeld() {
         }
     }
     if (d.shape == BlockShape::Rail) { Vec3 l = G->player.look(); place = G->reg.withProp(place, "shape", std::fabs(l.x) > std::fabs(l.z) ? 1 : 0); }
+    if (BlockState there = G->world->getBlock(at); G->reg.canWaterlog(place) && there == G->reg.waterSource()) place = G->reg.withWaterlogged(place, true);
     if (!G->world->setBlock(at, place)) return false;
     sfx3d("place_" + d.sound, {at.x + 0.5f, at.y + 0.5f, at.z + 0.5f}, SoundCat::Blocks);
     if (int n = containerSlots(G->reg, place)) {   // every container gets its block entity when placed
@@ -514,7 +515,7 @@ void simulateTick() {
         if (p.pos.y < -32) G->stats.damage(4, DamageSource::Void);
     }
     BlockState headB = G->world->getBlock((int)std::floor(p.eye().x), (int)std::floor(p.eye().y), (int)std::floor(p.eye().z));
-    bool headWater = G->reg.fluid(headB) && G->reg.def(headB).name == "water";
+    bool headWater = G->reg.hasWater(headB);
     bool inLava = false;
     for (float yy : {0.1f, 1.0f}) { BlockState s = G->world->getBlock((int)std::floor(p.pos.x), (int)std::floor(p.pos.y + yy), (int)std::floor(p.pos.z)); if (G->reg.def(s).name == "lava") inLava = true; }
     G->stats.tick(headWater, inLava, creative);
@@ -930,6 +931,13 @@ void clickUse() {
         if (h->name == "bucket") {
             RayHit f = raycastBlocks(*G->world, eye, G->player.look(), 5.0f, true);
             BlockState s = f.hit ? G->world->getBlock(f.block) : AIR;
+            if (f.hit && G->reg.waterlogged(s)) {   // drain the water out of a shape
+                G->world->setBlock(f.block, G->reg.withWaterlogged(s, false));
+                ItemStack full{G->items.id("water_bucket"), 1, 0};
+                if (G->creative()) return;
+                if (hs.count == 1) hs = full; else { hs.count--; giveOrDropInv(full); }
+                return;
+            }
             if (f.hit && G->reg.fluid(s)) {
                 bool lava = G->reg.def(s).name == "lava";
                 G->world->setBlock(f.block, AIR);
@@ -942,6 +950,11 @@ void clickUse() {
         if (h->name == "water_bucket" || h->name == "lava_bucket") {
             if (!G->target.hit) return;
             BlockPos at = G->target.block;
+            if (BlockState ts = G->world->getBlock(at); h->name == "water_bucket" && G->reg.canWaterlog(ts) && !G->reg.waterlogged(ts)) {   // fill a shape
+                G->world->setBlock(at, G->reg.withWaterlogged(ts, true));
+                if (!G->creative()) hs = {G->items.id("bucket"), 1, 0};
+                return;
+            }
             if (!G->reg.def(G->world->getBlock(at)).has(BF_REPLACEABLE)) at = at + G->target.normal;
             if (!G->reg.def(G->world->getBlock(at)).has(BF_REPLACEABLE)) return;
             G->behaviors->placeFluidSource(at, h->name == "lava_bucket");

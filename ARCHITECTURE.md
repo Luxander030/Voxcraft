@@ -198,6 +198,18 @@ changes. Nothing scans the world per frame.
   exactly where they stopped after a reload (`fluids_flow_resumes_identically_after_reload`).
 - A flowing cell whose support weakens drains immediately. This avoids the slow
   "count-to-infinity" decay of mutually-feeding cells.
+- Waterlogging: slabs, stairs, fences, panes, walls, trapdoors, gates and ladders have a
+  `waterlogged` property. `BlockBehaviors::fluidLevel()` reports a waterlogged shape as a water
+  source (level 0), so it feeds flows and renews water between two of them. `canFlowInto()`
+  treats it as already full, so flow never overwrites it. Its own scheduled tick spreads water
+  without changing the cell, so a trapdoor's circuit behaviour still runs in the same tick.
+  Placing a shape into a still source waterlogs it. Flowing water is displaced. A double slab
+  is a full block and never holds water. Breaking the shape leaves a source; an empty bucket
+  drains it. `BlockRegistry::hasWater()` (water of any level, or a waterlogged shape) drives
+  swimming, drowning and fish. The mesher draws the held water with the same smooth-surface code
+  as fluid blocks (`emitFluidCell`), joining seamlessly with neighbouring water. Saved states
+  are names, and a missing property means its default, so saves from before waterlogging load
+  as dry shapes.
 
 ## Audio
 

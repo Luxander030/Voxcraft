@@ -65,6 +65,8 @@ private:
     void fluidTick(const BlockPos& p, BlockState s);
     void fallTick(const BlockPos& p, BlockState s);
     bool isFluid(BlockState s, u16 idx) const { return s != AIR && w_.reg.def(s).index == idx; }
+    // Level of fluid `idx` in a cell: -1 if none; waterlogged shapes count as water sources (0).
+    int fluidLevel(BlockState s, u16 idx) const { if (idx == waterIdx_ && w_.reg.waterlogged(s)) return 0; return isFluid(s, idx) ? level(s) : -1; }
     int level(BlockState s) const { return w_.reg.getProp(s, lvlProp_); }
     bool canFlowInto(BlockState s, u16 fluidIdx) const;
     void growTree(const BlockPos& p);

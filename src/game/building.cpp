@@ -68,14 +68,14 @@ PlacePlan planBuildingPlacement(const World& w, BlockState item, const BlockPos&
     if (d.shape == BlockShape::Slab) {
         if (reg.def(clickedS).index == d.index) {
             int t = reg.getProp(clickedS, "type");
-            if ((t == 0 && normal.y > 0) || (t == 1 && normal.y < 0)) { plan.ok = true; plan.at = clicked; plan.state = reg.withProp(clickedS, "type", 2); return plan; }
+            if ((t == 0 && normal.y > 0) || (t == 1 && normal.y < 0)) { plan.ok = true; plan.at = clicked; plan.state = reg.withWaterlogged(reg.withProp(clickedS, "type", 2), false); return plan; }
         }
     }
     BlockPos at = clicked;
     if (!replaceable(w, at)) at = at + normal;
     BlockState there = w.getBlock(at);
     if (d.shape == BlockShape::Slab && reg.def(there).index == d.index && reg.getProp(there, "type") != 2) {   // fill the other half
-        plan.ok = true; plan.at = at; plan.state = reg.withProp(there, "type", 2); return plan;
+        plan.ok = true; plan.at = at; plan.state = reg.withWaterlogged(reg.withProp(there, "type", 2), false); return plan;   // a full block displaces the water
     }
     if (!replaceable(w, at)) return plan;
     // upper half when clicking a ceiling, or the upper part of a side face
@@ -109,6 +109,8 @@ PlacePlan planBuildingPlacement(const World& w, BlockState item, const BlockPos&
     }
     default: break;
     }
+    // placed into a still water source: the shape holds the water (flowing water is displaced)
+    if (reg.canWaterlog(s) && reg.def(there).index == reg.def(reg.waterSource()).index && reg.getProp(there, "level") == 0) s = reg.withWaterlogged(s, true);
     plan.ok = true; plan.at = at; plan.state = s;
     return plan;
 }
