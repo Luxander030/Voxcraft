@@ -111,6 +111,7 @@ void World::waitForJobs() {
         bool busy = false;
         for (auto& [p, s] : slots_)
             if (s.state < ChunkState::Generated || s.lightQueued || (s.lightDirty && s.state >= ChunkState::Generated)) { busy = true; break; }
+        if (localLightBusy_ || !lightEdits_.empty()) busy = true;
         if (!busy && applied == 0) { update(0); if (jobs_.pumpMain() == 0) break; }
     }
 }
@@ -164,6 +165,7 @@ void World::queueLight(ChunkPos p) {
     Slot& s = slots_[p];
     if (s.lightQueued) { s.lightDirty = true; return; }
     s.lightQueued = true; s.lightDirty = false;
+    s.lightEpoch++;   // any in-flight local result for this chunk is now older than this job
     auto snap = std::make_shared<LightSnapshot>(); snap->center = p;
     for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
         ChunkPtr n = chunk({p.x + dx, p.z + dz});
@@ -223,6 +225,93 @@ void World::update(double budgetMs) {
     for (ChunkPos p : drop) unloadChunk(p);
     // relight chunks invalidated by block changes
     for (auto& [p, s] : slots_) if (s.lightDirty && !s.lightQueued && s.state >= ChunkState::Generated) tryLight(p);
+    if (!localLightBusy_ && !lightEdits_.empty()) scheduleLocalLight();
+}
+
+bool World::canLightLocally(const BlockPos& p) const {
+    // the box (p +/- 15) must lie in lit chunks with no whole-chunk relight pending, and the input
+    // region (p +/- 30) must be loaded
+    for (int cz = (p.z - 30) >> 4; cz <= (p.z + 30) >> 4; cz++) for (int cx = (p.x - 30) >> 4; cx <= (p.x + 30) >> 4; cx++) {
+        auto it = slots_.find({cx, cz});
+        if (it == slots_.end() || it->second.state < ChunkState::Generated) return false;
+        bool inBox = cx >= (p.x - 15) >> 4 && cx <= (p.x + 15) >> 4 && cz >= (p.z - 15) >> 4 && cz <= (p.z + 15) >> 4;
+        if (inBox && (it->second.state != ChunkState::Ready || it->second.lightQueued || it->second.lightDirty)) return false;
+    }
+    return true;
+}
+
+void World::scheduleLocalLight() {
+    // take a batch of edits whose bounding box stays small (<= 32 x 32); the rest waits for the next job
+    BlockPos first = lightEdits_.front();
+    int x0 = first.x, x1 = first.x, z0 = first.z, z1 = first.z;
+    std::vector<BlockPos> batch, rest;
+    for (const BlockPos& e : lightEdits_) {
+        int nx0 = std::min(x0, e.x), nx1 = std::max(x1, e.x), nz0 = std::min(z0, e.z), nz1 = std::max(z1, e.z);
+        if (nx1 - nx0 <= 32 && nz1 - nz0 <= 32) { x0 = nx0; x1 = nx1; z0 = nz0; z1 = nz1; batch.push_back(e); }
+        else rest.push_back(e);
+    }
+    lightEdits_ = std::move(rest);
+    // re-validate now (chunks may have unloaded or been queued for a full relight since the edit)
+    for (const BlockPos& e : batch) if (!canLightLocally(e)) {
+        for (const BlockPos& f : batch) markLightDirty(f);
+        lightStats.fallbackEdits += batch.size();
+        return;
+    }
+    const int bx0 = x0 - 15, bz0 = z0 - 15, bw = x1 - x0 + 31, bd = z1 - z0 + 31;
+    auto in = std::make_shared<LightRegionIn>();
+    in->cx0 = (bx0 - 15) >> 4; in->cz0 = (bz0 - 15) >> 4;
+    in->kx = ((bx0 + bw - 1 + 15) >> 4) - in->cx0 + 1; in->kz = ((bz0 + bd - 1 + 15) >> 4) - in->cz0 + 1;
+    auto secs = std::make_shared<std::vector<std::array<Section, SECTIONS>>>((size_t)in->kx * in->kz);
+    in->secs.assign((size_t)in->kx * in->kz, nullptr);
+    for (int cz = 0; cz < in->kz; cz++) for (int cx = 0; cx < in->kx; cx++) {
+        ChunkPtr c = chunk({in->cx0 + cx, in->cz0 + cz});
+        if (!c) continue;
+        auto& dst = (*secs)[(size_t)cz * in->kx + cx];
+        for (int i = 0; i < SECTIONS; i++) dst[i] = c->sec[i];   // copy-on-write snapshot (shared_ptr copies)
+        in->secs[(size_t)cz * in->kx + cx] = dst.data();
+    }
+    // chunks the box writes into, with their epochs at snapshot time
+    struct Target { ChunkPos p; ChunkPtr c; u32 epoch; };
+    auto targets = std::make_shared<std::vector<Target>>();
+    for (int cz = bz0 >> 4; cz <= (bz0 + bd - 1) >> 4; cz++) for (int cx = bx0 >> 4; cx <= (bx0 + bw - 1) >> 4; cx++) {
+        auto it = slots_.find({cx, cz});
+        if (it != slots_.end() && it->second.chunk) targets->push_back({{cx, cz}, it->second.chunk, it->second.lightEpoch});
+    }
+    localLightBusy_ = true;
+    lightStats.localJobs++;
+    auto alive = alive_;
+    jobs_.submit([this, in, secs, targets, bx0, bz0, bw, bd, alive] {
+        auto out = std::make_shared<LightRegionOut>();
+        computeLightRegion(*in, reg, bx0, bz0, bw, bd, *out);
+        jobs_.postMain([this, out, targets, alive] {
+            if (!alive->load()) return;
+            localLightBusy_ = false;
+            for (const Target& t : *targets) {
+                auto it = slots_.find(t.p);
+                if (it == slots_.end() || it->second.chunk != t.c || it->second.lightEpoch != t.epoch) continue;   // unloaded or superseded
+                Chunk& c = *t.c;
+                int lx0 = std::max(out->bx0, t.p.x * 16) - t.p.x * 16, lx1 = std::min(out->bx0 + out->bw, t.p.x * 16 + 16) - t.p.x * 16;
+                int lz0 = std::max(out->bz0, t.p.z * 16) - t.p.z * 16, lz1 = std::min(out->bz0 + out->bd, t.p.z * 16 + 16) - t.p.z * 16;
+                u16 mask = 0;
+                for (int sc = 0; sc < SECTIONS; sc++) {
+                    LightSection& ls = c.light[sc];
+                    if (sc * 16 >= out->H && !ls.data && ls.uniform == 0xF0) continue;   // open sky, unchanged
+                    for (int y = sc * 16; y < sc * 16 + 16; y++) for (int z = lz0; z < lz1; z++) for (int x = lx0; x < lx1; x++) {
+                        u8 v = out->at(t.p.x * 16 + x - out->bx0, y, t.p.z * 16 + z - out->bz0);
+                        int k = Section::idx(x, y & 15, z);
+                        if (ls.get(k) == v) continue;
+                        if (!ls.data) { ls.data = std::make_shared<LightData>(); std::memset(ls.data->v, ls.uniform, sizeof ls.data->v); }
+                        else if (ls.data.use_count() > 1) ls.data = std::make_shared<LightData>(*ls.data);   // a mesh snapshot still reads it
+                        ls.data->v[k] = v;
+                        mask |= (u16)(1u << sc);
+                    }
+                }
+                for (int z = lz0; z < lz1; z++) for (int x = lx0; x < lx1; x++)
+                    c.heightmap[x + z * 16] = out->heightmap[(size_t)(t.p.z * 16 + z - out->bz0) * out->bw + (t.p.x * 16 + x - out->bx0)];
+                if (mask) { c.lightVersion++; if (listener_) listener_->onSectionsChanged(t.p, mask); }
+            }
+        });
+    }, [] { return -1e8f; });   // right behind saves: edits should light up promptly
 }
 
 void World::unloadChunk(ChunkPos p) {
@@ -335,7 +424,10 @@ bool World::setBlock(const BlockPos& p, BlockState s, u32 flags) {
     if (!c.set(lx, p.y, lz, s)) return false;
     // block entity no longer matches the block -> drop it (caller already spilled contents)
     if (reg.def(old).has(BF_BLOCK_ENTITY) && reg.def(old).index != reg.def(s).index) c.removeBlockEntity(columnIndex(lx, p.y, lz));
-    if (!(flags & SET_NO_LIGHT) && (reg.opacity(old) != reg.opacity(s) || reg.light(old) != reg.light(s))) markLightDirty(p);
+    if (!(flags & SET_NO_LIGHT) && (reg.opacity(old) != reg.opacity(s) || reg.light(old) != reg.light(s))) {
+        if (localLighting && canLightLocally(p)) { lightEdits_.push_back(p); lightStats.localEdits++; }
+        else { markLightDirty(p); lightStats.fallbackEdits++; }
+    }
     if (flags & SET_NOTIFY) {
         if (listener_) {
             listener_->onBlockChanged(p, old, s);

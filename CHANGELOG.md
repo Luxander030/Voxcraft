@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Local light updates
+- Placing or removing a light source, or a block that blocks light, now relights only the box
+  within 15 blocks of the edit instead of the 3×3 chunks around it: 1.4 ms instead of 6.2 ms of
+  worker time per edit. Edits made while a relight is running are batched (245 edits → 13 jobs in
+  the test). Lamps on circuit clocks and pistons benefit most.
+- The light solver now works on any box (`computeLightRegion`). Whole chunks use the same code with
+  a compile-time region size, at the same speed as before (interleaved A/B benchmark). Pinned light
+  output is unchanged.
+- `voxbench` reports the relight cost of one edit (box vs. 3×3 chunks) and creature collision cost.
+- Test: `lighting_local_updates_match_full_recompute` (bit-for-bit equal to full recomputation,
+  heightmaps included).
+
 ### Entity collision
 - Creatures no longer stand inside each other: overlapping creatures push apart, and creatures and
   the player jostle each other (the player half as much; not in creative). The push is soft and

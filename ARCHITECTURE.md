@@ -42,7 +42,19 @@ headless, which is what `voxtests` and `voxbench` link against.
   for chunks unloaded in the meantime. One slot per position means a chunk is never generated
   twice at once.
 - Lighting needs the 3×3 neighbourhood to be `Generated`. It runs as a pure function of
-  copy-on-write section snapshots (no locks).
+  copy-on-write section snapshots (no locks). `computeLightRegion` solves any box from blocks
+  within 15 blocks of it. Light is the unique fixpoint of "brightest source minus path cost", and
+  nothing further than 15 blocks away can reach a cell, so the result is exact for every
+  enclosing region. Whole-chunk lighting is the 16×16 instance (compile-time sized, as fast as
+  the old dedicated code).
+- Local light updates: an opacity or emission edit is relit in a box of edit ± 15 blocks, not the
+  3×3 chunks (1.4 ms vs 6.2 ms of worker time). Only one box job runs at a time, so results
+  apply in edit order. Edits made meanwhile are batched into the next job, up to a 32×32 spread.
+  Each chunk slot has a light epoch that bumps when a whole-chunk relight is queued. A box result
+  is not applied to a chunk whose epoch changed, because the newer full job covers it. An edit
+  whose surroundings are not loaded (± 30 blocks) or not lit yet falls back to the whole-chunk
+  path. Test `lighting_local_updates_match_full_recompute` checks bit-for-bit equality with full
+  recomputation after 70 random edits.
 - Unloading: if the chunk has unsaved persistent data, its record is encoded right away into
   `pending_` (an in-memory write-back set that is read *before* disk). Clean chunks go to a
   byte-bounded LRU cache (`MemoryBudget::chunkCacheBytes`). Evicting from the cache never loses

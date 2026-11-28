@@ -85,6 +85,22 @@ implementations). The three changes:
 Relights already report only the sections whose light actually changed, so a block edit
 re-meshes only those sections.
 
+### Local light updates
+Before: any opacity or emission edit relit the 3×3 chunks around it in full. After: only the box
+edit ± 15 blocks is solved, from blocks within ± 30. Edits that arrive while a job runs are
+batched into one box.
+
+| `voxbench`, one edit | median |
+|---|---|
+| 3×3 whole-chunk relights (before) | 6.2 ms worker time |
+| local 31×31 box (after) | 1.4 ms worker time (−77%) |
+
+In the equivalence test, 245 light edits needed only 13 box jobs. The output is bit-identical to
+full recomputation (`lighting_local_updates_match_full_recompute`). Whole-chunk lighting runs
+through the same solver, instantiated with a compile-time 46×46 region. An interleaved A/B run
+against the previous dedicated implementation showed no regression (new ≤ old in 4 of 5 runs,
+both ≈ 0.53–0.58 ms/chunk on a warm machine).
+
 ### Region cache bound
 `WorldStorage` keeps at most 64 parsed region files (LRU; `maxCachedRegions`). Evicting is
 always safe, because the cache only ever mirrors committed data and the World reads its pending
@@ -124,7 +140,5 @@ so a tick allocates nothing once the grid has warmed up.
 
 ## Known bottlenecks / open items
 
-- Full relight of a chunk on any opacity change. Incremental light updates are planned once the
-  renderer can show the difference.
 - GPU metrics will be added with the renderer (draw calls, triangles, upload bytes counters
   already exist in `Profiler`).

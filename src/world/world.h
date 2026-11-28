@@ -114,6 +114,7 @@ private:
         CancelToken cancel;
         bool lightQueued = false, lightDirty = false;
         u16 lightDirtyMask = 0xFFFF;
+        u32 lightEpoch = 0;       // bumps whenever a whole-chunk light job is queued
     };
     void requestChunk(ChunkPos p);
     void onGenerated(ChunkPos p, ChunkPtr c);
@@ -121,6 +122,18 @@ private:
     void queueLight(ChunkPos p);
     void unloadChunk(ChunkPos p);
     void markLightDirty(const BlockPos& p);
+    // Local light updates: opacity/emission edits are relit in a box around them (edit +/- 15
+    // blocks) instead of relighting the 3x3 chunks. One box job runs at a time so results apply in
+    // order; edits that arrive meanwhile are batched into the next job.
+    bool canLightLocally(const BlockPos& p) const;
+    void scheduleLocalLight();
+    std::vector<BlockPos> lightEdits_;
+    bool localLightBusy_ = false;
+public:
+    bool localLighting = true;   // off: every edit relights whole chunks (reference path for tests)
+    struct LightUpdateStats { u64 localJobs = 0, localEdits = 0, fallbackEdits = 0; };
+    LightUpdateStats lightStats;
+private:
     ChunkPtr buildChunk(ChunkPos p);              // generate + apply stored record (thread-safe)
     std::vector<u8> encodeForSave(Chunk& c);
     void cachePut(ChunkPtr c);
@@ -156,5 +169,17 @@ private:
 // Light computation for one chunk from a 3x3 neighbourhood snapshot (exposed for tests/benchmarks).
 struct LightSnapshot { Section sec[9][SECTIONS]; ChunkPos center; };
 void computeChunkLight(const LightSnapshot& snap, const BlockRegistry& reg, LightSection out[SECTIONS], u8 heightmap[256]);
+
+// Box lighting (local updates after block edits). `secs` holds kx*kz pointers to SECTIONS-long
+// section arrays (row-major from chunk cx0,cz0; nullptr = missing/empty); the grid must cover the
+// box plus a 15-block margin. Output: packed light for y < H (above H: sky 15, no block light).
+struct LightRegionIn { int cx0 = 0, cz0 = 0, kx = 0, kz = 0; std::vector<const Section*> secs = std::vector<const Section*>(9, nullptr); };
+struct LightRegionOut {
+    int bx0 = 0, bz0 = 0, bw = 0, bd = 0, H = 0;
+    std::vector<u8> light;       // index ((y * bd) + z) * bw + x
+    std::vector<u8> heightmap;   // index z * bw + x
+    u8 at(int x, int y, int z) const { return y >= H ? 0xF0 : light[((size_t)y * bd + z) * bw + x]; }
+};
+void computeLightRegion(const LightRegionIn& in, const BlockRegistry& reg, int bx0, int bz0, int bw, int bd, LightRegionOut& out);
 
 } // namespace vx

@@ -52,6 +52,27 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 50; i++) { Chunk d(c.pos); gen->generate(d); Stopwatch sw; decodeChunkRecord(rec.data(), rec.size(), d, reg, items, 0); decMs.push_back(sw.ms()); }
     auto full = encodeChunkRecordFull(c, reg, items, 0);
     printf("record encode median %7.3f ms   decode %7.3f ms   sparse %zu B vs full %zu B (64 edits)\n", median(encMs), median(decMs), rec.size(), full.size());
+    // 3b. relight after a single block edit: one local 31x31 box vs. the 3x3 chunks around it
+    {
+        int side7 = 7; std::vector<std::unique_ptr<Chunk>> g;
+        for (int z = 0; z < side7; z++) for (int x = 0; x < side7; x++) { auto c = std::make_unique<Chunk>(ChunkPos{x - 3, z - 3}); gen->generate(*c); c->compact(); g.push_back(std::move(c)); }
+        auto at = [&](int cx, int cz) -> Chunk* { cx += 3; cz += 3; return (cx < 0 || cz < 0 || cx >= side7 || cz >= side7) ? nullptr : g[(size_t)cz * side7 + cx].get(); };
+        std::vector<double> boxMs, fullMs;
+        for (int r = 0; r < 20; r++) {
+            LightRegionIn in; in.cx0 = -3; in.cz0 = -3; in.kx = in.kz = side7; in.secs.assign(49, nullptr);
+            for (int k = 0; k < 49; k++) in.secs[k] = g[k]->sec;
+            LightRegionOut out;
+            Stopwatch sw; computeLightRegion(in, reg, 8 - 15, 8 - 15, 31, 31, out); boxMs.push_back(sw.ms());
+            Stopwatch sw2;
+            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                LightSnapshot snap; snap.center = {dx, dz};
+                for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { Chunk* n = at(dx + b, dz + a); if (n) for (int i = 0; i < SECTIONS; i++) snap.sec[(b + 1) + (a + 1) * 3][i] = n->sec[i]; }
+                LightSection ls[SECTIONS]; u8 hm[256]; computeChunkLight(snap, reg, ls, hm);
+            }
+            fullMs.push_back(sw2.ms());
+        }
+        printf("relight edit  median %7.3f ms local box (31x31)   vs %7.3f ms for 3x3 chunks\n", median(boxMs), median(fullMs));
+    }
     // 4. creature soft collision (spatial hash): a dense herd and a spread-out population
     {
         auto load = [](const char* rel) { auto t = readTextFile(fs::path(VX_SOURCE_DIR) / rel); std::string e; return Json::parse(t ? *t : "{}", &e); };

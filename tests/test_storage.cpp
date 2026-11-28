@@ -568,3 +568,53 @@ TEST(storage_generation_content_golden_all_versions) {
         if (ver < 6) CHECK_EQ(h, pinned[ver]);
     }
 }
+
+// Local light updates must give exactly the light a full recompute gives.
+TEST(lighting_local_updates_match_full_recompute) {
+    auto dir = vxtest::tempDir("locallight");
+    World w(blocks(), jobs(), vxtest::testItems());
+    std::string err; REQUIRE(w.create(dir, testMeta(4242), &err));
+    w.setFocus({8, 80, 8}, 7);   // edits +/- 30 blocks must be loaded for the local path
+    w.waitForJobs();
+    REQUIRE(w.isReady({0, 0}));
+    Rng rng(99);
+    const BlockState torch = blocks().withProp(blocks().stateOf("torch"), "facing", 4), glow = blocks().stateOf("glowcrystal"), stone = blocks().stateOf("stone");
+    int edits = 0;
+    for (int round = 0; round < 6; round++) {
+        for (int k = 0; k < 12; k++) {
+            int x = rng.range(40) - 12, z = rng.range(40) - 12;
+            int top = w.surfaceY(x, z);
+            if (top < 2) continue;
+            switch (rng.range(4)) {
+                case 0: w.setBlock({x, top + 1, z}, torch); break;                                 // light source on the surface
+                case 1: for (int y = top - 6; y <= top; y++) w.setBlock({x, y, z}, AIR); w.setBlock({x, top - 6, z}, glow); break;   // shaft with a light at the bottom
+                case 2: for (int y = top + 1; y <= top + 5; y++) w.setBlock({x, y, z}, stone); break;  // pillar casting shade
+                default: w.setBlock({x, top, z}, AIR); break;                                       // remove a surface block
+            }
+            edits++;
+        }
+        w.waitForJobs();
+    }
+    CHECK(edits > 40);
+    printf("    %d edits: %llu local box jobs for %llu light edits, %llu fell back to chunk relights\n", edits,
+           (unsigned long long)w.lightStats.localJobs, (unsigned long long)w.lightStats.localEdits, (unsigned long long)w.lightStats.fallbackEdits);
+    CHECK(w.lightStats.localJobs > 0);
+    CHECK(w.lightStats.localEdits > w.lightStats.fallbackEdits);
+    int compared = 0, mismatches = 0;
+    for (int cz = -2; cz <= 3; cz++) for (int cx = -2; cx <= 3; cx++) {
+        ChunkPtr c = w.chunk({cx, cz});
+        if (!c || !w.isReady({cx, cz})) continue;
+        LightSnapshot snap; snap.center = {cx, cz};
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+            ChunkPtr n = w.chunk({cx + dx, cz + dz});
+            if (n) for (int i = 0; i < SECTIONS; i++) snap.sec[(dx + 1) + (dz + 1) * 3][i] = n->sec[i];
+        }
+        LightSection ref[SECTIONS]; u8 hm[256];
+        computeChunkLight(snap, blocks(), ref, hm);
+        for (int s = 0; s < SECTIONS; s++) for (int i = 0; i < 4096; i++) if (ref[s].get(i) != c->light[s].get(i)) mismatches++;
+        CHECK(std::memcmp(hm, c->heightmap, 256) == 0);
+        compared++;
+    }
+    CHECK(compared >= 30);
+    CHECK_EQ(mismatches, 0);
+}
