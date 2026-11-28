@@ -85,7 +85,11 @@ public:
     };
     bool commit(const Batch& b, std::string* err);
 
+    // Reads an extra file (e.g. player.dat), verifying its checksum; falls back to the previous
+    // save's "<name>.prev" if the current file is missing or damaged.
     std::optional<std::vector<u8>> readExtra(const std::string& name);
+    static std::vector<u8> wrapChecked(const std::vector<u8>& raw);
+    static std::optional<std::vector<u8>> unwrapChecked(std::vector<u8> bytes);
 
     // Diagnostics
     struct Usage { u64 regionFiles = 0, regionBytes = 0, records = 0, totalBytes = 0; };

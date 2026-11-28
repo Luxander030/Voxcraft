@@ -355,8 +355,12 @@ bool saveWorld(bool sync) {
     } else {
         // another dimension's folder: its chunks go there, the player file always lives in the main save
         if (!G->world->save(sync, {}, &err)) return fail(err);
-        auto pd = encodePlayer();
-        if (!writeFileAtomic(G->saveDir / "player.dat", pd)) return fail("cannot write player.dat");
+        // same scheme as WorldStorage::commit: checksum trailer, previous generation kept as .prev
+        auto pd = WorldStorage::wrapChecked(encodePlayer());
+        fs::path f = G->saveDir / "player.dat", prev = G->saveDir / "player.dat.prev";
+        std::error_code ec;
+        if (fs::exists(f, ec)) renameReplace(f, prev);   // a crash right here leaves .prev, which readExtra falls back to
+        if (!writeFileAtomic(f, pd)) return fail("cannot write player.dat");
     }
     G->lastSaveError.clear();
     return true;

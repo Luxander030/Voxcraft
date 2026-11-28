@@ -618,3 +618,42 @@ TEST(lighting_local_updates_match_full_recompute) {
     CHECK(compared >= 30);
     CHECK_EQ(mismatches, 0);
 }
+
+// Damaged world.json / player.dat fall back to the previous save instead of locking the world.
+TEST(storage_meta_and_player_fall_back_to_previous_generation) {
+    auto dir = vxtest::tempDir("prevgen");
+    {
+        World w(blocks(), jobs(), vxtest::testItems());
+        std::string err; REQUIRE(w.create(dir, testMeta(8), &err));
+        w.meta.dayTime = 1111;
+        REQUIRE(w.save(true, {{"player.dat", {1, 2, 3, 4}}}, &err));
+        w.meta.dayTime = 2222;
+        REQUIRE(w.save(true, {{"player.dat", {5, 6, 7, 8}}}, &err));
+    }
+    std::error_code ec;
+    CHECK(fs::exists(dir / "world.json.prev", ec));
+    CHECK(fs::exists(dir / "player.dat.prev", ec));
+    {   // one more distinct generation (World::close() re-saved the same meta)
+        WorldStorage st; std::string err; REQUIRE(st.open(dir, false, &err));
+        WorldMeta m; REQUIRE(st.loadMeta(m, &err)); CHECK_EQ(m.dayTime, (i64)2222);
+        auto pd = st.readExtra("player.dat"); REQUIRE(pd); CHECK(*pd == (std::vector<u8>{5, 6, 7, 8}));   // checksum trailer stripped
+        m.dayTime = 3333;
+        WorldStorage::Batch b; b.meta = &m; b.extraFiles["player.dat"] = {7, 7};
+        REQUIRE(st.commit(b, &err));
+    }
+    // damage both current files
+    { auto b = *readFile(dir / "player.dat"); b[1] ^= 0xFF; writeFileAtomic(dir / "player.dat", b); }
+    { std::string bad = "{\"format\": 1, \"name\": "; writeFileAtomic(dir / "world.json", bad.data(), bad.size()); }
+    World w(blocks(), jobs(), vxtest::testItems());
+    std::string err; REQUIRE(w.open(dir, &err));                         // opens from the previous generation
+    CHECK_EQ(w.meta.dayTime, (i64)2222);                                 // one save back
+    auto pd = w.storage().readExtra("player.dat"); REQUIRE(pd);
+    CHECK(*pd == (std::vector<u8>{5, 6, 7, 8}));
+    CHECK(!w.storage().lastRecovery.empty());
+    CHECK(fs::exists(dir / "world.json.corrupt", ec));                    // damaged files kept for inspection
+    CHECK(fs::exists(dir / "player.dat.corrupt", ec));
+    // legacy files without a checksum trailer still load unchanged
+    std::vector<u8> legacy{9, 9, 9};
+    writeFileAtomic(dir / "legacy.dat", legacy);
+    CHECK(*w.storage().readExtra("legacy.dat") == legacy);
+}

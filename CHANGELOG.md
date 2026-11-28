@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Save corruption fallback for world.json and player.dat
+- Every save keeps the previous generation of `world.json` and `player.dat` as `.prev`. `player.dat`
+  gets a CRC-32 trailer. A damaged or unparsable current file falls back to the previous save
+  instead of making the world impossible to open; the damaged file is kept as `.corrupt`. Older
+  files without the trailer load unchanged.
+- Test: `storage_meta_and_player_fall_back_to_previous_generation`.
+
 ### Dependency audit
 - `tools/audit_deps.py` (run in CI) pins every vendored file by SHA-256, checks licences, and flags
   unexpected files and libraries nothing includes. It found stb_image vendored but unused, so

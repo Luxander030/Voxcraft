@@ -251,6 +251,15 @@ bool WorldStorage::open(const fs::path& dir, bool create, std::string* err) {
 
 static const u32 JOURNAL_MAGIC = 0x4E4A5856;   // "VXJN"
 
+// Files outside region/ (world.json, player.dat) keep their previous generation as "<name>.prev"
+// so a damaged current file can fall back one save. Idempotent: safe to repeat during recovery.
+static bool installNew(const fs::path& fin, const fs::path& nw, bool keepPrev) {
+    std::error_code ec;
+    if (keepPrev && fs::exists(fin, ec)) { fs::path prev = fin; prev += ".prev"; if (!renameReplace(fin, prev)) return false; }
+    return renameReplace(nw, fin);
+}
+static bool keepsPrevious(const std::string& rel) { return rel.rfind("region/", 0) != 0; }
+
 bool WorldStorage::recover(std::string* err) {
     lastRecovery.clear();
     std::error_code ec;
@@ -276,7 +285,7 @@ bool WorldStorage::recover(std::string* err) {
             for (auto& [op, rel] : ops) {
                 fs::path fin = dir_ / pathFromUtf8(rel);
                 fs::path nw = fin; nw += ".new";
-                if (op == 1) { if (fs::exists(nw, ec)) { if (!renameReplace(nw, fin)) { if (err) *err = "recovery rename failed: " + rel; return false; } rolled++; } }
+                if (op == 1) { if (fs::exists(nw, ec)) { if (!installNew(fin, nw, keepsPrevious(rel))) { if (err) *err = "recovery rename failed: " + rel; return false; } rolled++; } }
                 else if (op == 2) { fs::remove(fin, ec); rolled++; }
             }
             syncDirectory(dir_ / "region"); syncDirectory(dir_);
@@ -302,11 +311,27 @@ bool WorldStorage::recover(std::string* err) {
 }
 
 bool WorldStorage::loadMeta(WorldMeta& out, std::string* err) {
-    auto txt = readTextFile(dir_ / "world.json");
-    if (!txt) { if (err) *err = "missing world.json"; return false; }
-    std::string perr; Json j = Json::parse(*txt, &perr);
-    if (!perr.empty()) { if (err) *err = "world.json: " + perr; return false; }
-    return WorldMeta::fromJson(j, out, err);
+    auto tryLoad = [&](const fs::path& p, std::string* e) {
+        auto txt = readTextFile(p);
+        if (!txt) { if (e) *e = "missing " + p.filename().string(); return false; }
+        std::string perr; Json j = Json::parse(*txt, &perr);
+        if (!perr.empty()) { if (e) *e = p.filename().string() + ": " + perr; return false; }
+        return WorldMeta::fromJson(j, out, e);
+    };
+    std::string e1;
+    if (tryLoad(dir_ / "world.json", &e1)) return true;
+    // damaged or missing: fall back to the previous generation, keeping the damaged file aside
+    std::string e2;
+    if (tryLoad(dir_ / "world.json.prev", &e2)) {
+        std::error_code ec;
+        if (fs::exists(dir_ / "world.json", ec)) fs::copy_file(dir_ / "world.json", dir_ / "world.json.corrupt", fs::copy_options::overwrite_existing, ec);
+        std::string note = "world.json unreadable (" + e1 + "); loaded the previous save's world.json.prev";
+        lastRecovery += (lastRecovery.empty() ? "" : "; ") + note;
+        VX_WARN("%s", note.c_str());
+        return true;
+    }
+    if (err) *err = e1;
+    return false;
 }
 
 RegionFile* WorldStorage::cachedRegion(RegionPos p) {
@@ -359,7 +384,43 @@ bool WorldStorage::hasRecord(ChunkPos c) {
     return has;
 }
 
-std::optional<std::vector<u8>> WorldStorage::readExtra(const std::string& name) { return readFile(dir_ / pathFromUtf8(name)); }
+// Checksum trailer for extra files: payload + "VXC1" + crc32(payload). Files written before the
+// trailer existed have none and are accepted as they are.
+static const u8 CHECK_MAGIC[4] = {'V', 'X', 'C', '1'};
+std::vector<u8> WorldStorage::wrapChecked(const std::vector<u8>& raw) {
+    std::vector<u8> out(raw);
+    out.insert(out.end(), CHECK_MAGIC, CHECK_MAGIC + 4);
+    u32 c = crc32(raw.data(), raw.size());
+    for (int i = 0; i < 4; i++) out.push_back((u8)(c >> (i * 8)));
+    return out;
+}
+std::optional<std::vector<u8>> WorldStorage::unwrapChecked(std::vector<u8> bytes) {
+    if (bytes.size() >= 8 && std::memcmp(bytes.data() + bytes.size() - 8, CHECK_MAGIC, 4) == 0) {
+        const u8* t = bytes.data() + bytes.size() - 4;
+        u32 stored = (u32)t[0] | ((u32)t[1] << 8) | ((u32)t[2] << 16) | ((u32)t[3] << 24);
+        bytes.resize(bytes.size() - 8);
+        if (crc32(bytes.data(), bytes.size()) != stored) return std::nullopt;
+    }
+    return bytes;
+}
+
+std::optional<std::vector<u8>> WorldStorage::readExtra(const std::string& name) {
+    fs::path p = dir_ / pathFromUtf8(name);
+    std::error_code ec;
+    bool existed = fs::exists(p, ec);
+    if (auto b = readFile(p)) if (auto ok = unwrapChecked(std::move(*b))) return ok;
+    fs::path prev = p; prev += ".prev";
+    if (auto b = readFile(prev)) if (auto ok = unwrapChecked(std::move(*b))) {
+        if (existed) {
+            fs::path bad = p; bad += ".corrupt"; fs::copy_file(p, bad, fs::copy_options::overwrite_existing, ec);
+            std::string note = name + " damaged; loaded the previous save's copy";
+            lastRecovery += (lastRecovery.empty() ? "" : "; ") + note;
+            VX_WARN("%s", note.c_str());
+        }
+        return ok;
+    }
+    return std::nullopt;
+}
 
 bool WorldStorage::commit(const Batch& b, std::string* err) {
     VX_TIME_US(Stat::SaveTimeUs);
@@ -396,8 +457,9 @@ bool WorldStorage::commit(const Batch& b, std::string* err) {
         if (!writeFileDurable(dir_ / "world.json.new", txt.data(), txt.size())) { if (err) *err = "write failed: world.json"; return false; }
         ops.push_back({1, "world.json"});
     }
-    for (auto& [name, bytes] : b.extraFiles) {
+    for (auto& [name, raw] : b.extraFiles) {
         fs::path nw = dir_ / pathFromUtf8(name); nw += ".new";
+        std::vector<u8> bytes = wrapChecked(raw);
         if (!writeFileDurable(nw, bytes.data(), bytes.size())) { if (err) *err = "write failed: " + name; return false; }
         ops.push_back({1, name});
     }
@@ -414,7 +476,7 @@ bool WorldStorage::commit(const Batch& b, std::string* err) {
     int applied = 0;
     for (auto& [op, rel] : ops) {
         fs::path fin = dir_ / pathFromUtf8(rel);
-        if (op == 1) { fs::path nw = fin; nw += ".new"; if (!renameReplace(nw, fin)) { if (err) *err = "rename failed: " + rel; return false; } }
+        if (op == 1) { fs::path nw = fin; nw += ".new"; if (!installNew(fin, nw, keepsPrevious(rel))) { if (err) *err = "rename failed: " + rel; return false; } }
         else fs::remove(fin, ec);
         if (++applied == 1 && s_fault == SaveFault::MidRename) { if (err) *err = "simulated crash mid-rename"; return false; }
     }

@@ -9,7 +9,10 @@ All integers are little-endian. `var` = unsigned LEB128 varint, `svar` = zigzag 
 ```
 <world>/
   world.json          metadata + generator configuration (human readable)
-  player.dat          player state blob (game layer)
+  player.dat          player state blob (game layer) + checksum trailer "VXC1" crc32 (since 2026-11-27)
+  world.json.prev     previous save's world.json (fallback if world.json is damaged)
+  player.dat.prev     previous save's player.dat (fallback if player.dat is damaged)
+  *.corrupt           damaged files set aside by recovery (never deleted automatically)
   region/r.<rx>.<rz>.vxr   region containers, 32x32 chunks each; only regions holding records exist
   save.journal        present only while a save is being applied (see "Saving")
   dim/<name>/         other dimensions (e.g. dim/hollow): same layout (world.json + region/), own
@@ -103,3 +106,16 @@ newer save has already been committed is dropped, never written over newer data
 regenerated baseline, converts full records to sparse and removes records equal to the baseline.
 It is a dry run unless `--apply`, and `--apply` writes a timestamped backup first. A record that
 cannot be decoded is left untouched.
+
+## Previous generation and checksums (world.json, player.dat)
+
+Each commit installs a new `world.json` or `player.dat` by first renaming the current file to
+`<name>.prev`, then renaming `<name>.new` into place (journal op 1, repeatable during recovery).
+Region files do not rotate: each record carries its own CRC, and a damaged region is set aside as
+`.corrupt`.
+
+Extra files such as `player.dat` end with an 8-byte trailer: `"VXC1"` followed by the CRC-32 of
+the payload, little endian. A reader verifies the trailer when it is present. Files written before
+the trailer existed have none and are accepted as they are. If the current file is missing,
+unparsable (`world.json`) or fails its checksum, the reader loads `<name>.prev` (one save older),
+keeps the damaged file as `<name>.corrupt`, and reports it in `WorldStorage::lastRecovery`.

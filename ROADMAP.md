@@ -27,6 +27,7 @@ Status key: ✅ done and tested · 🔶 partial · ⬜ not started
 ## Phase 4 — Optimization foundation 🔶
 - ✅ Background generation/lighting/meshing, chunk cache budget, storage cleanup, save validation, `vxworld`, `voxbench`, profiling overlay.
 - ✅ Region-file cache bounded (LRU, lossless eviction).
+- ✅ world.json / player.dat keep a checksummed previous generation; damaged files fall back one save.
 - ✅ Profiling overlay additions: GPU frame time (Metal), process CPU %, heap allocations/s, world disk size, texture VRAM, record load time.
 - ✅ Allocation diet: per-frame heap allocations −96% (occlusion traversal reuses a bitset instead of a hash set).
 - ✅ Incremental (box-local) light updates for block edits: −77% worker time per edit, batched, bit-identical to full recomputation.
