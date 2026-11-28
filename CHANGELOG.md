@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Dependency audit
+- `tools/audit_deps.py` (run in CI) pins every vendored file by SHA-256, checks licences, and flags
+  unexpected files and libraries nothing includes. It found stb_image vendored but unused, so
+  stb_image was removed.
+
 ### Sanitizer sweep
 - The full test suite runs clean under AddressSanitizer + UndefinedBehaviorSanitizer and under
   ThreadSanitizer (no data races in the job system, streaming, lighting or async saves). One

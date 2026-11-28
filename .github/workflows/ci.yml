@@ -17,8 +17,9 @@ jobs:
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate assets (models up to date, textures 16x16, references resolve)
+      - name: Validate assets and dependencies (models up to date, textures 16x16, references resolve, vendored code pinned)
         run: |
+          python3 tools/audit_deps.py
           python3 tools/scad_export.py --check
           python3 tools/build_assets.py --force
       - name: Configure
