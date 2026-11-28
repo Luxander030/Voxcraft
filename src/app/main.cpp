@@ -18,6 +18,8 @@ using namespace vx;
 
 extern "C" int vx_platform_window_id(void);
 extern "C" void vx_platform_activate(void);
+extern "C" double vx_gpu_frame_ms(void);
+unsigned long long vxAllocationCount();
 
 namespace {
 
@@ -113,6 +115,23 @@ void frame() {
     G->frameMsAvg = G->frameMsAvg * 0.95f + ms * 0.05f; G->fps = 1000.0f / std::max(0.1f, G->frameMsAvg);
     G->frameMsMax = std::max(G->frameMsMax * 0.995f, ms);
     G->frame++;
+    {   // per-second samples: CPU (all threads, % of one core), heap allocations, GPU frame time
+        double now = stm_sec(stm_now());
+        if (now - G->perfLast.t >= 1.0) {
+            double cpu = processCpuSeconds(); unsigned long long al = vxAllocationCount();
+            if (G->perfLast.t > 0) {
+                G->cpuPercent = (float)((cpu - G->perfLast.cpu) / (now - G->perfLast.t) * 100.0);
+                G->allocsPerSec = (float)((double)(al - G->perfLast.allocs) / (now - G->perfLast.t));
+            }
+            G->perfLast = {now, cpu, al};
+        }
+        G->gpuMs = (float)vx_gpu_frame_ms();
+        if (G->debug && G->world && now >= G->nextDiskScan) {   // world size on disk, measured off the main thread
+            G->nextDiskScan = now + 10.0;
+            fs::path dir = G->world->storage().dir();
+            G->jobs->submit([dir] { G->worldDiskBytes.store(directorySize(dir)); }, [] { return 1e9f; });
+        }
+    }
 
     if (G->opt.smokeFrames) {   // scripted: look around, fly forward, then pose creatures and open the inventory
         int last = G->opt.smokeFrames;
@@ -338,6 +357,9 @@ void frame() {
         printf("smoke [%s] mobs %zu (settlers %d) villages %zu: %llu frames, avg %.2f ms, chunks ready %d, sections %d visible %d, draws %d, tris %llu, mesh VRAM %.1f MiB, rss %.0f MiB\n",
                G->dimension.c_str(), G->mobs->mobs.size(), settlers, G->world->meta.populatedVillages.size(), (unsigned long long)G->frame, G->frameMsAvg, ws.ready, rs.sections, rs.visibleSections, rs.drawCalls, (unsigned long long)(rs.quads * 2),
                rs.gpuBytes / 1048576.0, processMemoryBytes() / 1048576.0);
+        printf("smoke perf: gpu %.2f ms/frame, cpu %.0f%%, allocs %.0f/s, textures %.1f MiB, light jobs %llu local / %llu fallback\n",
+               G->gpuMs, G->cpuPercent, G->allocsPerSec, rs.textureBytes / 1048576.0,
+               (unsigned long long)G->world->lightStats.localJobs, (unsigned long long)G->world->lightStats.fallbackEdits);
         sapp_request_quit();
     }
 }

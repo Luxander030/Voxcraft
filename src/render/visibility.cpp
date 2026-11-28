@@ -30,10 +30,20 @@ void traverseVisible(SectionKey cam, int radius, const std::function<FaceMask(co
                      const std::function<bool(const SectionKey&)>& inFrustum, const std::function<void(const SectionKey&)>& visit) {
     static const int D[6][3] = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
     struct Node { SectionKey k; int entry; };   // entry face (-1 = camera section)
-    auto key = [](const SectionKey& k) { return ((u64)(u32)(k.x + 100000) << 32) ^ ((u64)(u32)k.y << 24) ^ (u64)(u32)(k.z + 100000); };
-    std::unordered_set<u64> seen;
-    std::vector<Node> queue{{cam, -1}};
-    seen.insert(key(cam));
+    // Visited set: a dense bitset over the bounded search volume ((2r+1)^2 columns x 16 sections),
+    // and a queue, both reused across frames: no heap allocation once warmed up (the previous
+    // unordered_set allocated one node per visited section, ~500 per frame).
+    static thread_local std::vector<u64> seenBits;
+    static thread_local std::vector<Node> queue;
+    const int side = 2 * radius + 1;
+    const size_t cells = (size_t)side * side * 16;
+    seenBits.assign((cells + 63) / 64, 0);
+    auto bit = [&](const SectionKey& k) { return ((size_t)(k.z - cam.z + radius) * side + (size_t)(k.x - cam.x + radius)) * 16 + (size_t)k.y; };
+    auto seen = [&](const SectionKey& k) { size_t b = bit(k); return (seenBits[b >> 6] >> (b & 63)) & 1; };
+    auto mark = [&](const SectionKey& k) { size_t b = bit(k); seenBits[b >> 6] |= 1ull << (b & 63); };
+    queue.clear();
+    queue.push_back({cam, -1});
+    if (cam.y >= 0 && cam.y < 16) mark(cam);
     for (size_t qi = 0; qi < queue.size(); qi++) {
         Node n = queue[qi];
         visit(n.k);
@@ -46,8 +56,8 @@ void traverseVisible(SectionKey cam, int radius, const std::function<FaceMask(co
             // only move away from the camera along this axis (prevents re-entering through the back)
             int a = f >> 1, d = D[f][a], delta = (a == 0 ? nk.x - cam.x : a == 1 ? nk.y - cam.y : nk.z - cam.z);
             if (delta * d < 0) continue;
-            if (seen.count(key(nk)) || !inFrustum(nk)) continue;
-            seen.insert(key(nk));
+            if (seen(nk) || !inFrustum(nk)) continue;
+            mark(nk);
             queue.push_back({nk, f ^ 1});   // entered through the opposite face
         }
     }

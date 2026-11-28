@@ -154,8 +154,9 @@ void Mixer::musicSample(float& l, float& r) {
 
 void Mixer::render(float* out, int frames) {
     applyCommands();
-    Vec3 lp; float ly;
-    { std::unique_lock<std::mutex> lk(m_, std::try_to_lock); lp = listener_; ly = listenerYaw_; }
+    // never block the audio thread: if the game thread holds the lock, keep last block's listener
+    { std::unique_lock<std::mutex> lk(m_, std::try_to_lock); if (lk.owns_lock()) { lastListener_ = listener_; lastListenerYaw_ = listenerYaw_; } }
+    Vec3 lp = lastListener_; float ly = lastListenerYaw_;
     // per-voice constant gains for this block
     float gl[MAX_VOICES], gr[MAX_VOICES];
     int act = 0;

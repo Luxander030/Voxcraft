@@ -13,6 +13,7 @@
 #else
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/resource.h>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
@@ -199,6 +200,19 @@ u64 processMemoryBytes() {
 #else
     long pages = 0; FILE* f = fopen("/proc/self/statm", "r"); if (f) { long t; if (fscanf(f, "%ld %ld", &t, &pages) != 2) pages = 0; fclose(f); }
     return (u64)pages * (u64)sysconf(_SC_PAGESIZE);
+#endif
+}
+
+double processCpuSeconds() {
+#if defined(_WIN32)
+    FILETIME c, e, k, u;
+    if (!GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) return 0;
+    auto secs = [](const FILETIME& f) { return (double)(((u64)f.dwHighDateTime << 32) | f.dwLowDateTime) * 1e-7; };
+    return secs(k) + secs(u);
+#else
+    struct rusage ru;
+    if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
+    return (double)ru.ru_utime.tv_sec + ru.ru_utime.tv_usec * 1e-6 + (double)ru.ru_stime.tv_sec + ru.ru_stime.tv_usec * 1e-6;
 #endif
 }
 

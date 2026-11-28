@@ -9,3 +9,7 @@
 
 int vx_platform_window_id(void) { return 0; }
 void vx_platform_activate(void) {}
+
+// GPU frame timing is only implemented for Metal so far (see PERFORMANCE.md); -1 means "n/a".
+void vx_gpu_timing_hook(void) {}
+double vx_gpu_frame_ms(void) { return -1.0; }

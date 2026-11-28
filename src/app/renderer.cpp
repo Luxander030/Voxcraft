@@ -3,6 +3,8 @@
 #include "core/profiler.h"
 #include "render/visibility.h"
 
+extern "C" void vx_gpu_timing_hook(void);
+
 namespace vx {
 
 namespace {
@@ -74,6 +76,7 @@ bool Renderer::init(const BlockRegistry& reg, const TexturePack& pack, JobSystem
     id.type = SG_IMAGETYPE_ARRAY; id.width = id.height = pack.tileSize; id.num_slices = pack.tileCount; id.num_mipmaps = levels;
     id.pixel_format = SG_PIXELFORMAT_RGBA8; id.data = {mips.data(), mips.size()}; id.label = "blocks";
     blockImg_ = sg_make_image(&id);
+    textureBytes_ = mips.size();
     sg_view_desc vd = {}; vd.texture.image = blockImg_; blockView_ = sg_make_view(&vd);
     sg_sampler_desc sd = {}; sd.min_filter = SG_FILTER_NEAREST; sd.mag_filter = SG_FILTER_NEAREST; sd.mipmap_filter = SG_FILTER_NEAREST;
     sd.wrap_u = sd.wrap_v = SG_WRAP_REPEAT; sd.label = "blocks";
@@ -82,6 +85,7 @@ bool Renderer::init(const BlockRegistry& reg, const TexturePack& pack, JobSystem
     int fw, fh; std::vector<u8> font = buildFontAtlas(fw, fh);
     sg_image_desc fd = {}; fd.width = fw; fd.height = fh; fd.pixel_format = SG_PIXELFORMAT_RGBA8; fd.data = {font.data(), font.size()}; fd.label = "font";
     fontImg_ = sg_make_image(&fd);
+    textureBytes_ += font.size();
     sg_view_desc fvd = {}; fvd.texture.image = fontImg_; fontView_ = sg_make_view(&fvd);
     sg_sampler_desc usd = {}; usd.min_filter = usd.mag_filter = SG_FILTER_NEAREST; usd.wrap_u = usd.wrap_v = SG_WRAP_CLAMP_TO_EDGE; usd.label = "ui";
     uiSmp_ = sg_make_sampler(&usd);
@@ -300,7 +304,7 @@ void Renderer::updateMeshes(Vec3 cam, int radius) {
 
 void Renderer::render(Vec3 eye, float yaw, float pitch, int width, int height, const FrameEnv& env, const RayHit* outline, const Ui& ui,
                       const std::vector<EntityVertex>* entities) {
-    stats_.drawCalls = 0; stats_.quads = 0; stats_.visibleSections = 0; stats_.sections = 0; stats_.gpuBytes = 0;
+    stats_.drawCalls = 0; stats_.quads = 0; stats_.visibleSections = 0; stats_.sections = 0; stats_.gpuBytes = 0; stats_.textureBytes = textureBytes_;
     Mat4 proj = Mat4::perspectiveRevZ(env.fovY, (float)width / (float)std::max(1, height), 0.05f);
     Mat4 vp = proj * viewMatrix(yaw, pitch);
     Frustum fr; fr.build(vp);
@@ -347,6 +351,7 @@ void Renderer::render(Vec3 eye, float yaw, float pitch, int width, int height, c
     pass.action.depth.load_action = SG_LOADACTION_CLEAR; pass.action.depth.clear_value = 0.0f;
     pass.swapchain = sglue_swapchain();
     sg_begin_pass(&pass);
+    vx_gpu_timing_hook();
 
     struct { Mat4 vp; float cam[4]; } frameU{vp, {0, 0, 0, 0}};
     struct { float fog[4]; float params[4]; } fogU{{env.skyColor.x, env.skyColor.y, env.skyColor.z, 1}, {env.daylight, env.fogStart, env.fogEnd, env.ambient}};

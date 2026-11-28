@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Profiling and allocation diet
+- F3 overlay: GPU frame time (Metal timestamps; "n/a" on D3D11), process CPU %, heap allocations per
+  second, world size on disk, texture VRAM, average record load time and light-update counters. The
+  smoke run prints the same values.
+- Heap allocations in a settled scene fell from 87,191/s to 3,328/s (−96%). The occlusion traversal
+  used a per-frame hash set; it now reuses a dense bitset and queue.
+- Fixed a data race: the audio thread read the listener position even when it had not acquired
+  the lock. It now keeps the last position it read safely.
+
 ### Local light updates
 - Placing or removing a light source, or a block that blocks light, now relights only the box
   within 15 blocks of the edit instead of the 3×3 chunks around it: 1.4 ms instead of 6.2 ms of

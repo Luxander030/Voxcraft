@@ -27,6 +27,8 @@ Status key: ✅ done and tested · 🔶 partial · ⬜ not started
 ## Phase 4 — Optimization foundation 🔶
 - ✅ Background generation/lighting/meshing, chunk cache budget, storage cleanup, save validation, `vxworld`, `voxbench`, profiling overlay.
 - ✅ Region-file cache bounded (LRU, lossless eviction).
+- ✅ Profiling overlay additions: GPU frame time (Metal), process CPU %, heap allocations/s, world disk size, texture VRAM, record load time.
+- ✅ Allocation diet: per-frame heap allocations −96% (occlusion traversal reuses a bitset instead of a hash set).
 - ✅ Incremental (box-local) light updates for block edits: −77% worker time per edit, batched, bit-identical to full recomputation.
 - ✅ Memory budgets with pressure response: mesh VRAM (192 MiB) and process memory (half of physical RAM, max 4 GiB) are checked every second; over budget the effective render distance steps down (min 4) and the clean-chunk cache shrinks; it recovers with hysteresis. Unsaved edits are never dropped (only clean data is evicted).
 

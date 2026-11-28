@@ -205,6 +205,8 @@ void drawDebug() {
     const char* backend = "D3D11";
 #endif
     line("Voxcraft 0.1.0 (%s)  %.0f fps  %.2f ms avg  %.1f ms max", backend, G->fps, G->frameMsAvg, G->frameMsMax);
+    if (G->gpuMs >= 0) line("gpu %.2f ms/frame   cpu %.0f%% (of one core)   allocs %.0f/s", G->gpuMs, G->cpuPercent, G->allocsPerSec);
+    else line("gpu n/a   cpu %.0f%% (of one core)   allocs %.0f/s", G->cpuPercent, G->allocsPerSec);
     const char* facing; { float d = std::fmod(p.yaw * 180.0f / PI + 360.0f * 4, 360.0f); facing = d < 45 || d >= 315 ? "north (-Z)" : d < 135 ? "east (+X)" : d < 225 ? "south (+Z)" : "west (-X)"; }
     line("XYZ %.2f / %.2f / %.2f   chunk %d %d   facing %s", p.pos.x, p.pos.y, p.pos.z, (int)std::floor(p.pos.x) >> 4, (int)std::floor(p.pos.z) >> 4, facing);
     BlockPos bp{(int)std::floor(p.pos.x), (int)std::floor(p.pos.y), (int)std::floor(p.pos.z)};
@@ -214,10 +216,12 @@ void drawDebug() {
     line("dimension %s   day %lld  %02d:%02d   seed %llu", G->dimension.c_str(), (long long)(G->world->meta.tick / 24000), hh, mm, (unsigned long long)G->world->meta.gen.seed);
     line("chunks ready %d  gen %d  cached %d  modified %d  pending writes %d", ws.ready, ws.generating + ws.requested, ws.cached, ws.withData, ws.pendingWrites);
     line("jobs queued %d  running %d/%d  mesh in flight %d  dirty %d  items %zu  mobs %zu", js.queued, js.running, js.workers, rs.meshJobsInFlight, rs.dirtyChunks, G->entities->count(), G->mobs->mobs.size());
-    line("render %d/%d sections  %d draws  %llu tris  mesh VRAM %.1f MiB", rs.visibleSections, rs.sections, rs.drawCalls, (unsigned long long)(rs.quads * 2), rs.gpuBytes / 1048576.0);
+    line("render %d/%d sections  %d draws  %llu tris  VRAM mesh %.1f MiB  textures %.1f MiB", rs.visibleSections, rs.sections, rs.drawCalls, (unsigned long long)(rs.quads * 2), rs.gpuBytes / 1048576.0, rs.textureBytes / 1048576.0);
     auto avg = [](Stat t, Stat n) { u64 c = Profiler::get(n); return c ? Profiler::get(t) / 1000.0 / (double)c : 0.0; };
-    line("avg ms: gen %.2f  light %.2f  mesh/section %.3f   save %.1f total", avg(Stat::GenTimeUs, Stat::ChunksGenerated), avg(Stat::LightTimeUs, Stat::ChunksLit),
-         avg(Stat::MeshTimeUs, Stat::ChunksMeshed), Profiler::get(Stat::SaveTimeUs) / 1000.0);
+    line("avg ms: gen %.2f  light %.2f  mesh/section %.3f  record load %.3f   save %.1f total", avg(Stat::GenTimeUs, Stat::ChunksGenerated), avg(Stat::LightTimeUs, Stat::ChunksLit),
+         avg(Stat::MeshTimeUs, Stat::ChunksMeshed), avg(Stat::LoadTimeUs, Stat::ChunksLoadedFromDisk), Profiler::get(Stat::SaveTimeUs) / 1000.0);
+    line("light edits: %llu local box jobs, %llu chunk-relight fallbacks   world on disk %.1f KiB", (unsigned long long)G->world->lightStats.localJobs,
+         (unsigned long long)G->world->lightStats.fallbackEdits, G->worldDiskBytes.load() / 1024.0);
     line("memory rss %.0f MiB  chunks %.1f MiB  cache %.1f/%.0f MiB  radius %d/%d", processMemoryBytes() / 1048576.0, ws.chunkBytes / 1048576.0, ws.cacheBytes / 1048576.0,
          G->budget.chunkCacheBytes / 1048576.0, std::min(G->opt.radius, G->budget.effectiveRadius), G->opt.radius);
     if (G->target.hit) {

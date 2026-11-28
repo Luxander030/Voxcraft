@@ -1,5 +1,6 @@
 // Game session state shared by the app modules (gameplay.cpp, screens.cpp, main.cpp).
 #pragma once
+#include <atomic>
 #include "app/renderer.h"
 #include "app/ui.h"
 #include "audio/audio.h"
@@ -145,6 +146,10 @@ struct Game {
     double accumulator = 0, lastSave = 0, now = 0;
     u64 frame = 0;
     float frameMsAvg = 16, frameMsMax = 0, fps = 60;
+    // once-per-second performance samples for the debug overlay
+    struct PerfSample { double t = 0, cpu = 0; unsigned long long allocs = 0; } perfLast;
+    float cpuPercent = 0, allocsPerSec = 0, gpuMs = -1;
+    double nextDiskScan = 0; std::atomic<unsigned long long> worldDiskBytes{0};
     bool playerReady = false;
     std::string status; double statusUntil = 0;
     std::string lastSaveError;   // empty after a successful save

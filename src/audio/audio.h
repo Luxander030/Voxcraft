@@ -52,6 +52,7 @@ private:
     std::mutex m_;
     std::vector<Cmd> pending_;
     Vec3 listener_; float listenerYaw_ = 0;
+    Vec3 lastListener_; float lastListenerYaw_ = 0;   // audio-thread copy (read without blocking)
     std::atomic<float> vol_[(int)SoundCat::Count];
     Voice voices_[MAX_VOICES];
     std::atomic<int> active_{0};

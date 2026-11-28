@@ -34,7 +34,7 @@ struct FrameEnv {
 
 class Renderer final : public WorldListener {
 public:
-    struct Stats { int sections = 0, visibleSections = 0, drawCalls = 0, meshJobsInFlight = 0, dirtyChunks = 0; u64 quads = 0; size_t gpuBytes = 0; double uploadMs = 0; };
+    struct Stats { int sections = 0, visibleSections = 0, drawCalls = 0, meshJobsInFlight = 0, dirtyChunks = 0; u64 quads = 0; size_t gpuBytes = 0, textureBytes = 0; double uploadMs = 0; };
 
     bool init(const BlockRegistry& reg, const TexturePack& pack, JobSystem& jobs, std::string* err);
     void shutdown();
@@ -85,6 +85,7 @@ private:
     sg_buffer quadIdx_{}, outlineBuf_{}, uiBuf_{}, entityBuf_{};
     size_t uiCapacity_ = 0, entityCapacity_ = 0;
     Stats stats_;
+    size_t textureBytes_ = 0;
 };
 
 } // namespace vx

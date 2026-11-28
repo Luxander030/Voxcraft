@@ -300,6 +300,17 @@ the world only through `World` and the `BlockBehaviors` hooks (`containerSignal`
 - Shaders are hand-written MSL and HLSL in `src/app/shaders.h`, with identical maths.
 - UI: one transient vertex buffer per frame, one draw call.
 
+## Profiling
+`core/profiler.h` keeps relaxed-atomic counters and microsecond timers (generation, lighting,
+meshing, record load, save). The F3 overlay adds samples taken once per second:
+- CPU use of the whole process (`processCpuSeconds`: getrusage / GetProcessTimes).
+- Heap allocations per second (counting `operator new` in `src/app/alloc_count.cpp`).
+- GPU frame time (Metal command-buffer timestamps via a hook in `sokol_impl.m`; "n/a" on D3D11).
+- World size on disk (measured on a worker every 10 s while the overlay is open).
+- Mesh and texture VRAM, draw calls, triangles, chunk and job queue states, light-update counters.
+
+`--smoke` prints the same numbers, which allows a scripted check without screenshots.
+
 ## Platform abstraction
 
 - sokol picks Metal or D3D11 at compile time.

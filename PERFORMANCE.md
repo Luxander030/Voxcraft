@@ -101,6 +101,22 @@ through the same solver, instantiated with a compile-time 46×46 region. An inte
 against the previous dedicated implementation showed no regression (new ≤ old in 4 of 5 runs,
 both ≈ 0.53–0.58 ms/chunk on a warm machine).
 
+### Heap allocation rate
+The F3 overlay and `--smoke` now report heap allocations per second. A counting global
+`operator new` in the game executable adds one relaxed atomic increment per allocation. Measuring
+showed about 1,400 allocations per frame in a settled scene. Instrumenting the frame phases found
+558 of them in `Renderer::render`: the occlusion traversal built a `std::unordered_set` each
+frame, one node per visited section. It now uses a reused dense bitset over the bounded search
+volume and a reused queue.
+
+| settled scene, 900-frame smoke run | allocations/s | render-path allocations/frame |
+|---|---|---|
+| before | 87,191 | 558 |
+| after  | 3,328 (−96%) | 8.5 |
+
+The same run reports GPU 0.4–0.9 ms/frame (Metal timestamps), about 10% CPU (of one core) and
+0.3 MiB of textures.
+
 ### Region cache bound
 `WorldStorage` keeps at most 64 parsed region files (LRU; `maxCachedRegions`). Evicting is
 always safe, because the cache only ever mirrors committed data and the World reads its pending
@@ -140,5 +156,5 @@ so a tick allocates nothing once the grid has warmed up.
 
 ## Known bottlenecks / open items
 
-- GPU metrics will be added with the renderer (draw calls, triangles, upload bytes counters
-  already exist in `Profiler`).
+- GPU frame time is measured on Metal only (command-buffer GPU start/end timestamps). The D3D11
+  path shows "n/a" until timestamp queries can be implemented and tested on Windows hardware.
