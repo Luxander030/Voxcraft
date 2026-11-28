@@ -1,0 +1,119 @@
+{
+ "name": "glassfin",
+ "source_hash": "a955d1489c19ec0d",
+ "bones": [
+  {
+   "name": "body",
+   "parent": "",
+   "pivot": [
+    0.0,
+    3.0,
+    0.0
+   ]
+  },
+  {
+   "name": "tail_fin",
+   "parent": "body",
+   "pivot": [
+    0.0,
+    3.0,
+    4.5
+   ]
+  },
+  {
+   "name": "fin_l",
+   "parent": "body",
+   "pivot": [
+    -1.5,
+    2.0,
+    -1.0
+   ]
+  },
+  {
+   "name": "fin_r",
+   "parent": "body",
+   "pivot": [
+    1.5,
+    2.0,
+    -1.0
+   ]
+  }
+ ],
+ "boxes": [
+  {
+   "bone": "body",
+   "min": [
+    -1.5,
+    0.5,
+    -4.5
+   ],
+   "size": [
+    3.0,
+    5.0,
+    9.0
+   ],
+   "tex": "glassfin_scales",
+   "front": "glassfin_face"
+  },
+  {
+   "bone": "body",
+   "min": [
+    -0.5,
+    5.5,
+    -1.5
+   ],
+   "size": [
+    1.0,
+    2.0,
+    4.0
+   ],
+   "tex": "glassfin_fin",
+   "front": "glassfin_fin"
+  },
+  {
+   "bone": "tail_fin",
+   "min": [
+    -0.5,
+    0.0,
+    4.5
+   ],
+   "size": [
+    1.0,
+    6.0,
+    4.0
+   ],
+   "tex": "glassfin_fin",
+   "front": "glassfin_fin"
+  },
+  {
+   "bone": "fin_l",
+   "min": [
+    -3.5,
+    1.5,
+    -2.0
+   ],
+   "size": [
+    2.0,
+    1.0,
+    3.0
+   ],
+   "tex": "glassfin_fin",
+   "front": "glassfin_fin"
+  },
+  {
+   "bone": "fin_r",
+   "min": [
+    1.5,
+    1.5,
+    -2.0
+   ],
+   "size": [
+    2.0,
+    1.0,
+    3.0
+   ],
+   "tex": "glassfin_fin",
+   "front": "glassfin_fin"
+  }
+ ]
+}

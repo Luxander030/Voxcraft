@@ -1,0 +1,266 @@
+{
+ "name": "bristleback",
+ "source_hash": "6b0c33eb6e7e38b0",
+ "bones": [
+  {
+   "name": "body",
+   "parent": "",
+   "pivot": [
+    0.0,
+    11.0,
+    0.0
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "body",
+   "pivot": [
+    0.0,
+    13.0,
+    -8.0
+   ]
+  },
+  {
+   "name": "leg_fl",
+   "parent": "body",
+   "pivot": [
+    -3.5,
+    6.0,
+    -5.0
+   ]
+  },
+  {
+   "name": "leg_fr",
+   "parent": "body",
+   "pivot": [
+    3.5,
+    6.0,
+    -5.0
+   ]
+  },
+  {
+   "name": "leg_bl",
+   "parent": "body",
+   "pivot": [
+    -3.5,
+    6.0,
+    6.0
+   ]
+  },
+  {
+   "name": "leg_br",
+   "parent": "body",
+   "pivot": [
+    3.5,
+    6.0,
+    6.0
+   ]
+  },
+  {
+   "name": "tail",
+   "parent": "body",
+   "pivot": [
+    0.0,
+    13.0,
+    9.0
+   ]
+  }
+ ],
+ "boxes": [
+  {
+   "bone": "body",
+   "min": [
+    -5.5,
+    6.0,
+    -8.0
+   ],
+   "size": [
+    11.0,
+    9.0,
+    17.0
+   ],
+   "tex": "bristleback_hide",
+   "front": "bristleback_hide"
+  },
+  {
+   "bone": "body",
+   "min": [
+    -1.5,
+    15.0,
+    -7.0
+   ],
+   "size": [
+    3.0,
+    2.0,
+    14.0
+   ],
+   "tex": "bristleback_bristle",
+   "front": "bristleback_bristle"
+  },
+  {
+   "bone": "head",
+   "min": [
+    -4.0,
+    7.0,
+    -15.0
+   ],
+   "size": [
+    8.0,
+    8.0,
+    7.0
+   ],
+   "tex": "bristleback_hide",
+   "front": "bristleback_face"
+  },
+  {
+   "bone": "head",
+   "min": [
+    -2.5,
+    7.0,
+    -17.0
+   ],
+   "size": [
+    5.0,
+    4.0,
+    2.0
+   ],
+   "tex": "bristleback_snout",
+   "front": "bristleback_snout"
+  },
+  {
+   "bone": "head",
+   "min": [
+    -4.0,
+    8.0,
+    -17.0
+   ],
+   "size": [
+    1.0,
+    4.0,
+    1.0
+   ],
+   "tex": "bristleback_tusk",
+   "front": "bristleback_tusk"
+  },
+  {
+   "bone": "head",
+   "min": [
+    3.0,
+    8.0,
+    -17.0
+   ],
+   "size": [
+    1.0,
+    4.0,
+    1.0
+   ],
+   "tex": "bristleback_tusk",
+   "front": "bristleback_tusk"
+  },
+  {
+   "bone": "head",
+   "min": [
+    -4.0,
+    14.0,
+    -10.0
+   ],
+   "size": [
+    2.0,
+    2.0,
+    1.0
+   ],
+   "tex": "bristleback_hide",
+   "front": "bristleback_hide"
+  },
+  {
+   "bone": "head",
+   "min": [
+    2.0,
+    14.0,
+    -10.0
+   ],
+   "size": [
+    2.0,
+    2.0,
+    1.0
+   ],
+   "tex": "bristleback_hide",
+   "front": "bristleback_hide"
+  },
+  {
+   "bone": "leg_fl",
+   "min": [
+    -5.5,
+    0.0,
+    -6.5
+   ],
+   "size": [
+    3.0,
+    6.0,
+    3.0
+   ],
+   "tex": "bristleback_leg",
+   "front": "bristleback_leg"
+  },
+  {
+   "bone": "leg_fr",
+   "min": [
+    2.5,
+    0.0,
+    -6.5
+   ],
+   "size": [
+    3.0,
+    6.0,
+    3.0
+   ],
+   "tex": "bristleback_leg",
+   "front": "bristleback_leg"
+  },
+  {
+   "bone": "leg_bl",
+   "min": [
+    -5.5,
+    0.0,
+    4.5
+   ],
+   "size": [
+    3.0,
+    6.0,
+    3.0
+   ],
+   "tex": "bristleback_leg",
+   "front": "bristleback_leg"
+  },
+  {
+   "bone": "leg_br",
+   "min": [
+    2.5,
+    0.0,
+    4.5
+   ],
+   "size": [
+    3.0,
+    6.0,
+    3.0
+   ],
+   "tex": "bristleback_leg",
+   "front": "bristleback_leg"
+  },
+  {
+   "bone": "tail",
+   "min": [
+    -0.5,
+    10.0,
+    9.0
+   ],
+   "size": [
+    1.0,
+    4.0,
+    1.0
+   ],
+   "tex": "bristleback_bristle",
+   "front": "bristleback_bristle"
+  }
+ ]
+}

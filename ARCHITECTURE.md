@@ -123,6 +123,26 @@ Fence and pane connections are state properties ("north", ...) that neighbour up
 alive through neighbour updates. `applyPlacement` writes the upper half first without neighbour
 updates, so neither half is ever briefly alone.
 
+## Creature behaviour
+Creatures are data-driven (`assets/data/mobs.json`) and simulated by `MobSystem` at 20 ticks per
+second inside the simulation distance (frozen beyond it). Three behaviour classes:
+- **passive**: wander, panic when hurt, breed when fed.
+- **hostile**: chase and attack the player within 16 blocks; despawn when far away.
+- **neutral**: ignore the player until struck by them (melee or a player's arrow, never by
+  environmental damage). The struck creature and grown-up kin within 12 blocks then chase for
+  20 s (`Mob::angerTicks`), refreshed on every new hit. Anger ends early when the player escapes
+  beyond 32 blocks or is not targetable (creative, dead). Anger is runtime-only, so a reloaded
+  herd is calm. Babies flee instead of fighting.
+
+Aquatic creatures (`"aquatic": true`) swim instead of pathfinding: they pick random goal points
+inside the same water body, never steer into a cell that is not water, scatter from a player who
+comes within 4 blocks, and are neutrally buoyant. Stranded on land they flop and, after 15 s,
+lose one health point per second. They spawn in water at least 3 blocks deep and use their own
+population cap (8), separate from land animals (passive + neutral share a cap of 10, hostiles 12),
+so neither group can crowd out the other. The fish rig ("tail_fin", "fin_l", "fin_r") is driven by
+a procedural layer in `Animator`: tail sweep that speeds up with swimming speed, fin flutter, and
+lying on the side when out of water.
+
 ## Rails and carts
 
 A rail's `shape` (straight, ascending or curve) is a state property derived from neighbouring rails

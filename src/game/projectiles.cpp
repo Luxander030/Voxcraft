@@ -28,7 +28,7 @@ void ProjectileSystem::tick(const World& w, MobSystem& mobs, const Player& playe
         if (p.fromPlayer) {
             float md = 0;
             if (Mob* m = mobs.raycast(p.pos, dir, limit, &md)) {
-                if (hooks.hitMob) hooks.hitMob(*m, p.kind == ProjKind::Arrow ? std::ceil(speed * 2.5f * p.damage / 2) : p.damage, dir);
+                if (hooks.hitMob) hooks.hitMob(*m, p.kind == ProjKind::Arrow ? std::ceil(speed * 2.5f * p.damage / 2) : p.damage, dir, p.fromPlayer);
                 if (hooks.impact) hooks.impact(p);
                 p.removed = true; continue;
             }

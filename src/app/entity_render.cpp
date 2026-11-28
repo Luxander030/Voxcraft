@@ -157,7 +157,7 @@ void buildEntityMesh(std::vector<EntityVertex>& out, Vec3 eye, float alpha, floa
         if (!fr.visible({rel - Vec3(d.width, 0, d.width), rel + Vec3(d.width, d.height, d.width)})) continue;
         // animation LOD: far creatures update 4x less often (accumulating time)
         float hspeed = std::sqrt((m.pos.x - m.prevPos.x) * (m.pos.x - m.prevPos.x) + (m.pos.z - m.prevPos.z) * (m.pos.z - m.prevPos.z));
-        if (dist < 32 || (G->frame + (u64)(uintptr_t)&m / 64) % 4 == 0) m.anim.update(dist < 32 ? dt : dt * 4, {hspeed, m.onGround, m.headYaw, m.headPitch});
+        if (dist < 32 || (G->frame + (u64)(uintptr_t)&m / 64) % 4 == 0) { AnimInput ai{hspeed, m.onGround, m.headYaw, m.headPitch}; ai.inWater = m.inWater; m.anim.update(dist < 32 ? dt : dt * 4, ai); }
         m.anim.boneMatrices(bones);
         float yaw = m.prevYaw + (float)std::remainder(m.yaw - m.prevYaw, 2 * PI) * alpha;
         float sc = m.scale() / 16.0f;

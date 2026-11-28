@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Neutral and aquatic creatures
+- New neutral behaviour class. Bristlebacks (stocky tusked foragers, OpenSCAD model, quadruped rig)
+  roam grassy ground in herds of 2-3 and ignore the player until struck. Then the struck
+  creature and grown-up kin within 12 blocks charge for 20 seconds. The player's arrows count,
+  sunlight or suffocation do not. Escaping beyond 32 blocks or switching to creative calms them.
+  Feeding them capshrooms breeds them. Drops: venison and hide.
+- New aquatic creatures: glassfins (small pale fish, new "fish" rig) swim in schools of 3-5 through
+  water at least 3 blocks deep, scatter when the player comes close and never swim out of the water.
+  Stranded on land they flop, and after 15 seconds they start to suffocate. They drop a silverfin.
+- Aquatic creatures have their own population cap (8), so fish and land animals no longer compete
+  for the passive cap.
+- Animation: procedural fish layer (tail sweep scaled by speed, fin flutter, lying on its side
+  out of water). `AnimInput::inWater` for creatures.
+- Projectile hits tell whether the player fired them (`ProjectileHooks::hitMob` gained a
+  `fromPlayer` argument).
+- Tests: `mobs_neutral_ignores_player_until_provoked_then_herd_charges`,
+  `mobs_aquatic_swims_stays_in_water_and_suffocates_on_land`, `mobs_aquatic_spawn_only_in_deep_water`,
+  `anim_fish_tail_and_fins_move_and_flop_on_land`.
+
 ### Fishing
 - Fishing rods (3 sticks and 2 shadow thread, 64 uses). Right-click casts the line; right-click
   again reels in. The bobber floats on water. After a wait of 5 to 25 seconds (twice as long under

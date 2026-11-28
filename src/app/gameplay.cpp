@@ -656,9 +656,9 @@ void simulateTick() {
     // projectiles
     {
         ProjectileHooks h;
-        h.hitMob = [](Mob& m, float dmg, Vec3 dir) {
+        h.hitMob = [](Mob& m, float dmg, Vec3 dir, bool fromPlayer) {
             MobContext mc = mobContext();
-            if (G->mobs->hurt(m, dmg, dir, G->rng, &mc)) sfx3d(m.alive() ? "mob_hurt" : "mob_death", m.pos + Vec3(0, 0.8f, 0), SoundCat::Creatures);
+            if (G->mobs->hurt(m, dmg, dir, G->rng, &mc, fromPlayer)) sfx3d(m.alive() ? "mob_hurt" : "mob_death", m.pos + Vec3(0, 0.8f, 0), SoundCat::Creatures);
             if (!m.alive()) G->particles.puff(m.pos, 12, rgba(220, 220, 220, 220), G->rng);
         };
         h.hitPlayer = [](float dmg, Vec3 dir) {
@@ -761,7 +761,7 @@ bool attackMob() {
     const ItemDef* h = G->held();
     float dmg = h ? h->damage : 1.0f;
     MobContext ctx = mobContext();
-    if (G->mobs->hurt(*m, dmg, G->player.look(), G->rng, &ctx)) {
+    if (G->mobs->hurt(*m, dmg, G->player.look(), G->rng, &ctx, true)) {
         sfx3d(m->alive() ? "mob_hurt" : "mob_death", m->pos + Vec3(0, 0.8f, 0), SoundCat::Creatures);
         if (!m->alive()) G->particles.puff(m->pos, 12, rgba(220, 220, 220, 220), G->rng);
         G->stats.exhaust(0.1f);

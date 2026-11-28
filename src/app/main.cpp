@@ -210,7 +210,8 @@ void frame() {
             Vec3 l = G->player.look(); Vec3 f = normalize(Vec3(l.x, 0, l.z)), r{-f.z, 0, f.x};
             G->player.pitch = -0.25f;
             for (u16 t = 0; t < G->mobReg.size(); t++) {
-                Vec3 at = G->player.pos + f * 5.0f + r * ((t - 1.5f) * 1.6f);
+                float n = (float)G->mobReg.size();
+                Vec3 at = G->player.pos + f * (4.0f + 0.25f * n) + r * ((t - (n - 1) * 0.5f) * 1.3f);
                 at.y = (float)(G->world->surfaceY((int)std::floor(at.x), (int)std::floor(at.z)) + 1);
                 G->mobs->spawn(t, at, G->rng).yaw = G->player.yaw + PI;
             }

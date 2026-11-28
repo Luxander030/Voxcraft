@@ -19,10 +19,12 @@ bool MobRegistry::load(const Json& mobs, const Json& models, const Json& anims, 
         d.model = mi->second;
         d.health = (float)j["health"].asNumber(10); d.speed = (float)j["speed"].asNumber(0.1); d.width = (float)j["width"].asNumber(0.6);
         d.height = (float)j["height"].asNumber(1.8); d.damage = (float)j["damage"].asNumber(0);
-        d.behavior = j["behavior"].asString() == "hostile" ? MobBehavior::Hostile : MobBehavior::Passive;
+        std::string beh = j["behavior"].asString("passive");
+        if (beh != "passive" && beh != "hostile" && beh != "neutral") { if (err) *err = "mob " + name + ": unknown behavior " + beh; return false; }
+        d.behavior = beh == "hostile" ? MobBehavior::Hostile : beh == "neutral" ? MobBehavior::Neutral : MobBehavior::Passive;
         d.burnsInDaylight = j["burns_in_daylight"].asBool(false);
         d.trader = j["trader"].asBool(false);
-        d.flying = j["flying"].asBool(false); d.ranged = j["ranged"].asBool(false); d.emissive = j["emissive"].asBool(false);
+        d.flying = j["flying"].asBool(false); d.aquatic = j["aquatic"].asBool(false); d.ranged = j["ranged"].asBool(false); d.emissive = j["emissive"].asBool(false);
         if (const Json* dims = j.find("dimensions")) { d.dimensions.clear(); for (auto& x : dims->arr) d.dimensions.push_back(x.asString()); }
         for (auto& f : j["food"].arr) {
             u16 it = items.id(f.asString());
@@ -36,7 +38,7 @@ bool MobRegistry::load(const Json& mobs, const Json& models, const Json& anims, 
         }
         const Json& sp = j["spawn"];
         std::string w = sp["where"].asString("surface");
-        d.where = w == "dark" ? SpawnWhere::Dark : w == "underground" ? SpawnWhere::Underground : w == "air" ? SpawnWhere::Air : SpawnWhere::Surface;
+        d.where = w == "dark" ? SpawnWhere::Dark : w == "underground" ? SpawnWhere::Underground : w == "air" ? SpawnWhere::Air : w == "water" ? SpawnWhere::Water : SpawnWhere::Surface;
         d.groupMin = sp["group"][0].asInt(1); d.groupMax = sp["group"][1].asInt(1); d.weight = sp["weight"].asInt(1);
         std::unordered_map<std::string, Clip> clips;
         if (const Json* rig = anims.find(d.rig)) if (!loadClips(*rig, models_[d.model], clips, err)) return false;
@@ -123,8 +125,11 @@ Mob& MobSystem::spawn(u16 type, Vec3 pos, Rng& rng) {
 }
 
 void MobSystem::move(const World& w, Mob& m, const MobDef& d) {
-    bool inFluid = w.reg.fluid(w.getBlock((int)std::floor(m.pos.x), (int)std::floor(m.pos.y + 0.2f), (int)std::floor(m.pos.z)));
+    BlockState feetS = w.getBlock((int)std::floor(m.pos.x), (int)std::floor(m.pos.y + 0.2f), (int)std::floor(m.pos.z));
+    bool inFluid = w.reg.fluid(feetS);
+    m.inWater = inFluid && !w.reg.def(feetS).has(BF_HOT);
     if (d.flying && m.alive()) m.vel.y *= 0.85f;   // fliers hold altitude (vertical intent set by the AI)
+    else if (d.aquatic && m.inWater) m.vel.y *= 0.85f;   // neutrally buoyant: the AI steers vertically
     else m.vel.y = inFluid ? std::min(m.vel.y * 0.8f + 0.03f, 0.08f) : std::max((m.vel.y - 0.078f) * 0.98f, -3.0f);
     float hw = d.width * 0.5f * m.scale(), hh = d.height * m.scale();
     bool hitX = false, hitZ = false, hitY;
@@ -134,14 +139,20 @@ void MobSystem::move(const World& w, Mob& m, const MobDef& d) {
     if (hitY) m.vel.y = 0;
     float dx = sweepAxis(w, boxAt(), 0, m.vel.x, hitX); m.pos.x += dx;
     float dz = sweepAxis(w, boxAt(), 2, m.vel.z, hitZ); m.pos.z += dz;
-    if ((hitX || hitZ) && m.onGround && !d.flying) m.vel.y = 0.42f;   // auto-jump over 1-block steps
-    float fr = d.flying ? 0.85f : m.onGround ? 0.55f : 0.91f;
+    if ((hitX || hitZ) && m.onGround && !d.flying && !d.aquatic) m.vel.y = 0.42f;   // auto-jump over 1-block steps
+    float fr = (d.flying || (d.aquatic && m.inWater)) ? 0.85f : m.onGround ? 0.55f : 0.91f;
     m.vel.x *= fr; m.vel.z *= fr;
 }
 
 int MobSystem::countNear(Vec3 p, float r, MobBehavior b) const {
     int n = 0;
     for (auto& m : mobs) { Vec3 d = m.pos - p; if (!m.removed && reg_.def(m.type).behavior == b && dot(d, d) < r * r) n++; }
+    return n;
+}
+
+int MobSystem::countAquaticNear(Vec3 p, float r) const {
+    int n = 0;
+    for (auto& m : mobs) { Vec3 d = m.pos - p; if (!m.removed && reg_.def(m.type).aquatic && dot(d, d) < r * r) n++; }
     return n;
 }
 
@@ -153,12 +164,22 @@ void MobSystem::killDrops(Mob& m, Rng& rng, MobContext* ctx) {
     if (ctx && ctx->dropLoot) ctx->dropLoot(m, loot);
 }
 
-bool MobSystem::hurt(Mob& m, float dmg, Vec3 dir, Rng& rng, MobContext* ctx) {
+bool MobSystem::hurt(Mob& m, float dmg, Vec3 dir, Rng& rng, MobContext* ctx, bool byPlayer) {
     if (!m.alive() || m.hurtTicks > 0) return false;
     m.health -= dmg; m.hurtTicks = 10;
     Vec3 k = normalize(Vec3(dir.x, 0, dir.z));
     m.vel.x += k.x * 0.4f; m.vel.z += k.z * 0.4f; m.vel.y = std::max(m.vel.y, 0.3f);
-    if (reg_.def(m.type).behavior == MobBehavior::Passive) { m.panicTicks = 100; m.path.clear(); }
+    MobBehavior beh = reg_.def(m.type).behavior;
+    if (beh == MobBehavior::Passive) { m.panicTicks = 100; m.path.clear(); }
+    if (beh == MobBehavior::Neutral && byPlayer) {
+        // provoked: this creature and grown-up kin within the alert radius turn on the player
+        for (Mob& o : mobs) {
+            if (o.removed || !o.alive() || o.type != m.type || (o.baby() && &o != &m)) continue;
+            Vec3 dv = o.pos - m.pos;
+            if (&o == &m || dot(dv, dv) <= ALERT_RADIUS * ALERT_RADIUS) { o.angerTicks = ANGER_TICKS; o.pathTimer = 0; o.path.clear(); o.loveTicks = 0; }
+        }
+        if (m.baby()) { m.angerTicks = 0; m.panicTicks = 100; }   // babies run instead of fighting
+    }
     if (m.health <= 0) { m.deathTicks = 20; m.anim.play(AnimState::Death); killDrops(m, rng, ctx); }
     else m.anim.play(AnimState::Hurt);
     return true;
@@ -196,6 +217,7 @@ void MobSystem::tick(MobContext& ctx, Rng& rng) {
         if (m.breedCooldown > 0) m.breedCooldown--;
         if (m.hurtTicks > 0) m.hurtTicks--;
         if (m.attackCooldown > 0) m.attackCooldown--;
+        if (m.angerTicks > 0 && (--m.angerTicks == 0 || !ctx.playerTargetable || distP > 32)) m.angerTicks = 0;   // calms down / lost the player
         if (!m.alive()) { if (--m.deathTicks <= 0) m.removed = true; move(w, m, d); continue; }
         if (m.pos.y < -32) { m.removed = true; continue; }
 
@@ -238,11 +260,14 @@ void MobSystem::tick(MobContext& ctx, Rng& rng) {
             continue;
         }
 
+        if (d.aquatic) { swimAI(ctx, m, d, rng, distP); continue; }
+
         // ---- decide a goal
         Vec3 want{0, 0, 0}; float speed = d.speed;
         BlockPos feet{(int)std::floor(m.pos.x), (int)std::floor(m.pos.y + 0.01f), (int)std::floor(m.pos.z)};
         int hb = (int)std::ceil(d.height);
-        bool chasing = d.behavior == MobBehavior::Hostile && ctx.playerTargetable && distP < 16 && std::fabs(toP.y) < 8;
+        bool angry = d.behavior == MobBehavior::Neutral && m.angerTicks > 0;
+        bool chasing = (d.behavior == MobBehavior::Hostile || angry) && ctx.playerTargetable && distP < (angry ? 32.0f : 16.0f) && std::fabs(toP.y) < 8;
         if (chasing) {
             float reach = 1.0f + d.width * 0.5f;
             if (distP < reach && std::fabs(toP.y) < d.height) {
@@ -339,8 +364,55 @@ void MobSystem::tick(MobContext& ctx, Rng& rng) {
     mobs.erase(std::remove_if(mobs.begin(), mobs.end(), [](const Mob& m) { return m.removed; }), mobs.end());
 }
 
+// Aquatic creatures: wander between random points inside the water body, scatter away from a
+// nearby player, never steer out of the water; on land they flop about and suffocate slowly.
+void MobSystem::swimAI(MobContext& ctx, Mob& m, const MobDef& d, Rng& rng, float distP) {
+    const World& w = ctx.world;
+    auto water = [&](Vec3 p) { BlockState s = w.getBlock((int)std::floor(p.x), (int)std::floor(p.y), (int)std::floor(p.z)); return w.reg.fluid(s) && !w.reg.def(s).has(BF_HOT); };
+    if (!m.inWater) {
+        m.hasSwimGoal = false;
+        if (m.onGround && rng.range(12) == 0) {   // flop
+            float a = rng.unit() * 2 * PI;
+            m.vel.x += std::cos(a) * 0.12f; m.vel.z += std::sin(a) * 0.12f; m.vel.y = 0.3f;
+            m.yaw = a;
+        }
+        if (++m.airTicks > AIR_TOLERANCE && m.airTicks % 20 == 0) { m.hurtTicks = 0; hurt(m, 1, Vec3(0, 0, 0.001f), rng, &ctx); }
+        move(w, m, d);
+        return;
+    }
+    m.airTicks = 0;
+    Vec3 toP = ctx.player.pos + Vec3(0, 0.9f, 0) - m.pos;
+    bool scared = distP < 4.0f && std::fabs(toP.y) < 4.0f;
+    if (scared || !m.hasSwimGoal || --m.idleTimer <= 0 || length(m.swimGoal - m.pos) < 0.6f) {
+        m.idleTimer = 60 + rng.range(100);
+        m.hasSwimGoal = false;
+        for (int tries = 0; tries < 8 && !m.hasSwimGoal; tries++) {
+            Vec3 g = m.pos + Vec3(rng.unit() * 12 - 6, rng.unit() * 4 - 2, rng.unit() * 12 - 6);
+            if (scared) { Vec3 away = normalize(Vec3(-toP.x, 0, -toP.z)); g = m.pos + away * 6.0f + Vec3(rng.unit() * 2 - 1, rng.unit() * 2 - 1, rng.unit() * 2 - 1); }
+            if (water(g) && water(g + Vec3(0, 0.3f, 0))) { m.swimGoal = g; m.hasSwimGoal = true; }
+        }
+    }
+    Vec3 want{0, 0, 0};
+    if (m.hasSwimGoal) {
+        Vec3 dv = m.swimGoal - m.pos; float dl = length(dv);
+        if (dl > 1e-3f) want = dv * (1.0f / dl);
+    }
+    float speed = d.speed * (scared ? 2.0f : 1.0f);
+    // never swim out: if the cell ahead is not water, drop the goal and stop that way
+    Vec3 ahead = m.pos + Vec3(want.x, want.y, want.z) * 0.8f + Vec3(0, d.height * 0.5f, 0);
+    if (!water(ahead)) { m.hasSwimGoal = false; want = {0, 0, 0}; }
+    m.vel.x += (want.x * speed - m.vel.x) * 0.3f;
+    m.vel.z += (want.z * speed - m.vel.z) * 0.3f;
+    m.vel.y += (want.y * speed * 0.6f - m.vel.y) * 0.3f;
+    if (want.x != 0 || want.z != 0) m.yaw += clamp((float)std::remainder(std::atan2(want.x, -want.z) - m.yaw, 2 * PI), -0.3f, 0.3f);
+    move(w, m, d);
+    m.headYaw *= 0.9f; m.headPitch = clamp(m.vel.y * 6.0f, -0.6f, 0.6f);
+}
+
 void MobSystem::spawnTick(const World& w, const Player& p, float daylight, Rng& rng, int passiveCap, int hostileCap, const std::string& dimension) {
-    int passive = countNear(p.pos, 64, MobBehavior::Passive), hostile = countNear(p.pos, 64, MobBehavior::Hostile);
+    // neutral creatures share the passive population cap; aquatic creatures have their own
+    int aquatic = countAquaticNear(p.pos, 64);
+    int passive = countNear(p.pos, 64, MobBehavior::Passive) + countNear(p.pos, 64, MobBehavior::Neutral) - aquatic, hostile = countNear(p.pos, 64, MobBehavior::Hostile);
     for (int attempt = 0; attempt < 4; attempt++) {
         // weighted pick of a mob type
         auto allowed = [&](const MobDef& md) { return std::find(md.dimensions.begin(), md.dimensions.end(), dimension) != md.dimensions.end(); };
@@ -349,7 +421,7 @@ void MobSystem::spawnTick(const World& w, const Player& p, float daylight, Rng& 
         int r = rng.range(total); u16 type = 0;
         for (size_t i = 0; i < reg_.size(); i++) { if (!allowed(reg_.def((u16)i))) continue; r -= reg_.def((u16)i).weight; if (r < 0) { type = (u16)i; break; } }
         const MobDef& d = reg_.def(type);
-        if (d.behavior == MobBehavior::Passive && passive >= passiveCap) continue;
+        if (d.aquatic ? aquatic >= AQUATIC_CAP : (d.behavior != MobBehavior::Hostile && passive >= passiveCap)) continue;
         if (d.behavior == MobBehavior::Hostile && hostile >= hostileCap) continue;
         // random column 24..56 blocks away
         float ang = rng.unit() * 2 * PI, dist = 24 + rng.unit() * 32;
@@ -364,6 +436,16 @@ void MobSystem::spawnTick(const World& w, const Player& p, float daylight, Rng& 
         } else if (d.where == SpawnWhere::Dark) {
             if (light(top + 1) <= 7 && w.reg.solid(w.getBlock(x, top, z))) y = top + 1;
             else { int yy = 10 + rng.range(std::max(1, top - 10)); if (walkableCell(w, {x, yy, z}, hb) && light(yy) <= 7) y = yy; }
+        } else if (d.where == SpawnWhere::Water) {
+            // at least 3 blocks of (non-lava) water below the surface; spawn in the middle of it
+            BlockState surf = w.getBlock(x, top, z);
+            if (!w.reg.fluid(surf) || w.reg.def(surf).has(BF_HOT)) continue;
+            int depth = 0; while (depth < 8 && w.reg.fluid(w.getBlock(x, top - depth, z))) depth++;
+            if (depth < 3) continue;
+            int n = d.groupMin + rng.range(d.groupMax - d.groupMin + 1);
+            n = std::min(n, AQUATIC_CAP - aquatic);
+            for (int i = 0; i < n; i++) spawn(type, {x + 0.2f + rng.unit() * 0.6f, (float)(top - depth / 2) + rng.unit() * 0.5f, z + 0.2f + rng.unit() * 0.6f}, rng);
+            return;
         } else if (d.where == SpawnWhere::Air) {
             int yy = 36 + rng.range(80);
             bool open = true;
@@ -376,7 +458,7 @@ void MobSystem::spawnTick(const World& w, const Player& p, float daylight, Rng& 
         }
         if (y < 0 || !walkableCell(w, {x, y, z}, hb)) continue;
         int n = d.groupMin + rng.range(d.groupMax - d.groupMin + 1);
-        n = std::min(n, d.behavior == MobBehavior::Passive ? passiveCap - passive : hostileCap - hostile);   // never overshoot the cap
+        n = std::min(n, d.behavior != MobBehavior::Hostile ? passiveCap - passive : hostileCap - hostile);   // never overshoot the cap
         for (int i = 0; i < n; i++) {
             BlockPos q{x + rng.range(5) - 2, y, z + rng.range(5) - 2};
             for (int dy = 1; dy >= -1; dy--) if (walkableCell(w, {q.x, q.y + dy, q.z}, hb)) { q.y += dy; spawn(type, {q.x + 0.5f, (float)q.y, q.z + 0.5f}, rng); break; }

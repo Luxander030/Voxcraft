@@ -10,8 +10,10 @@
 
 namespace vx {
 
-enum class MobBehavior : u8 { Passive, Hostile };
-enum class SpawnWhere : u8 { Surface, Dark, Underground, Air };
+// Neutral creatures ignore the player until struck by them; then they (and kin nearby) chase and
+// attack until the anger runs out, the player escapes, or the player stops being targetable.
+enum class MobBehavior : u8 { Passive, Hostile, Neutral };
+enum class SpawnWhere : u8 { Surface, Dark, Underground, Air, Water };
 
 struct MobDef {
     std::string name, rig;
@@ -20,6 +22,7 @@ struct MobDef {
     float health = 10, speed = 0.1f, width = 0.6f, height = 1.8f, damage = 0;
     MobBehavior behavior = MobBehavior::Passive;
     bool burnsInDaylight = false, flying = false, ranged = false, emissive = false, trader = false;
+    bool aquatic = false;              // swims freely in water; stranded on land it flops and suffocates
     std::vector<std::string> dimensions{"overworld"};
     struct Drop { u16 item; int min, max; };
     std::vector<Drop> drops;
@@ -56,6 +59,10 @@ struct Mob {
     // Breeding: growTicks < 0 while a baby (counts up to 0); loveTicks > 0 after being fed;
     // breedCooldown > 0 after breeding.
     int growTicks = 0, loveTicks = 0, breedCooldown = 0;
+    int angerTicks = 0;                // neutral creatures: > 0 while hunting the player (runtime only)
+    bool inWater = false;              // feet cell is water (set by physics)
+    int airTicks = 0;                  // aquatic creatures: ticks spent out of water
+    Vec3 swimGoal; bool hasSwimGoal = false;
     // Riding a cart: the cart's id (runtime only; saved as a flag and re-attached on load).
     u32 cartId = 0; bool boardOnLoad = false;
     Animator anim;
@@ -87,8 +94,12 @@ public:
     Mob& spawn(u16 type, Vec3 pos, Rng& rng);
     void tick(MobContext& ctx, Rng& rng);
     void spawnTick(const World& w, const Player& p, float daylight, Rng& rng, int passiveCap = 10, int hostileCap = 12, const std::string& dimension = "overworld");
-    // Player melee. Returns true if the mob took damage.
-    bool hurt(Mob& m, float dmg, Vec3 knockDir, Rng& rng, MobContext* ctx);
+    // Damage. `byPlayer` (melee or a player's arrow) provokes neutral creatures and their kin.
+    // Returns true if the mob took damage.
+    bool hurt(Mob& m, float dmg, Vec3 knockDir, Rng& rng, MobContext* ctx, bool byPlayer = false);
+    static constexpr int ANGER_TICKS = 400;          // 20 s of pursuit after the last provocation
+    static constexpr float ALERT_RADIUS = 12.0f;     // kin within this range join in
+    static constexpr int AIR_TOLERANCE = 300;        // aquatic creatures start suffocating after 15 s on land
     // Feeding (player right-click with an item). Returns true if the item was eaten: adults that
     // can breed fall in love, babies grow 10% faster toward adulthood.
     bool feed(Mob& m, u16 item);
@@ -97,8 +108,11 @@ public:
     Mob* raycast(Vec3 origin, Vec3 dir, float reach, float* dist = nullptr);
     const MobRegistry& registry() const { return reg_; }
     int countNear(Vec3 p, float radius, MobBehavior b) const;
+    int countAquaticNear(Vec3 p, float radius) const;
+    static constexpr int AQUATIC_CAP = 8;            // separate population cap so fish never crowd out land animals
 private:
     void move(const World& w, Mob& m, const MobDef& d);
+    void swimAI(MobContext& ctx, Mob& m, const MobDef& d, Rng& rng, float distP);
     void killDrops(Mob& m, Rng& rng, MobContext* ctx);
     const MobRegistry& reg_;
 };

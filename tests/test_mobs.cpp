@@ -22,7 +22,7 @@ struct Flat {
 } // namespace
 
 TEST(anim_models_load_and_pivots_are_fixed_points) {
-    REQUIRE(mobs().size() == 6);
+    REQUIRE(mobs().size() == 8);
     CHECK(mobs().modelIndex("wanderer") >= 0);   // the player model ships in the same pack
     const Model& m = mobs().model(mobs().def(mobs().id("grazer")).model);
     CHECK(m.bone("head") > 0); CHECK(m.boxes.size() >= 8);
@@ -116,7 +116,7 @@ TEST(mobs_spawn_rules_and_persist_with_chunk) {
         Player pl; pl.pos = {0.5f, 5, 0.5f}; Rng rng(11);
         for (int i = 0; i < 200; i++) ms.spawnTick(w, pl, 1.0f, rng);
         REQUIRE(!ms.mobs.empty());
-        for (auto& mob : ms.mobs) CHECK(mobs().def(mob.type).behavior == MobBehavior::Passive);   // daytime surface: passives only
+        for (auto& mob : ms.mobs) CHECK(mobs().def(mob.type).behavior != MobBehavior::Hostile);   // daytime surface: no hostiles
         CHECK(ms.countNear(pl.pos, 64, MobBehavior::Passive) <= 10);
         size_t n = ms.mobs.size();
         w.close();          // final save records the mobs with their chunks
@@ -129,6 +129,128 @@ TEST(mobs_spawn_rules_and_persist_with_chunk) {
     }
 }
 
+TEST(mobs_neutral_ignores_player_until_provoked_then_herd_charges) {
+    Flat f("mneutral");
+    MobSystem ms(mobs()); Rng rng(21);
+    Player pl; pl.pos = {6.5f, 5, 0.5f};
+    float dealt = 0;
+    MobContext ctx{f.w, pl, true, 1.0f, [&](Mob&, float d) { dealt += d; }, nullptr};
+    u16 bb = mobs().id("bristleback");
+    REQUIRE(bb != 0xFFFF);
+    CHECK(mobs().def(bb).behavior == MobBehavior::Neutral);
+    ms.spawn(bb, {0.5f, 5, 0.5f}, rng);
+    ms.spawn(bb, {-4.5f, 5, 3.5f}, rng);     // kin within the alert radius
+    ms.spawn(bb, {-30.5f, 5, 0.5f}, rng);    // far away: not alerted
+    for (int i = 0; i < 300; i++) ms.tick(ctx, rng);
+    CHECK_EQ(dealt, 0.0f);                    // left alone: never attacks
+    // environmental damage (no attacker) does not provoke
+    ms.mobs[0].hurtTicks = 0;
+    CHECK(ms.hurt(ms.mobs[0], 1, {0, 0, 0.001f}, rng, &ctx, false));
+    CHECK_EQ(ms.mobs[0].angerTicks, 0);
+    // struck by the player: it and nearby kin turn on the player
+    ms.mobs[0].hurtTicks = 0;
+    CHECK(ms.hurt(ms.mobs[0], 1, {-1, 0, 0}, rng, &ctx, true));
+    CHECK(ms.mobs[0].angerTicks > 0);
+    CHECK(ms.mobs[1].angerTicks > 0);
+    CHECK_EQ(ms.mobs[2].angerTicks, 0);
+    for (int i = 0; i < 200 && dealt == 0; i++) ms.tick(ctx, rng);
+    CHECK(dealt > 0);
+    // a non-targetable player (creative / dead) calms them immediately
+    MobContext calm{f.w, pl, false, 1.0f, nullptr, nullptr};
+    ms.tick(calm, rng);
+    for (auto& m : ms.mobs) CHECK_EQ(m.angerTicks, 0);
+    // escaping beyond 32 blocks ends the pursuit
+    ms.mobs[0].hurtTicks = 0; ms.hurt(ms.mobs[0], 1, {-1, 0, 0}, rng, &ctx, true);
+    pl.pos = {ms.mobs[0].pos.x + 60, 5, 0.5f};
+    ms.tick(ctx, rng);
+    CHECK_EQ(ms.mobs[0].angerTicks, 0);
+    // anger wears off by itself when the player stays out of reach (high above)
+    ms.mobs[0].hurtTicks = 0; ms.hurt(ms.mobs[0], 1, {-1, 0, 0}, rng, &ctx, true);
+    pl.pos = {ms.mobs[0].pos.x + 6, 40, ms.mobs[0].pos.z};
+    float before = dealt;
+    for (int i = 0; i < MobSystem::ANGER_TICKS / 2; i++) ms.tick(ctx, rng);
+    CHECK(ms.mobs[0].angerTicks > 0);
+    for (int i = 0; i < MobSystem::ANGER_TICKS / 2 + 2; i++) ms.tick(ctx, rng);
+    CHECK_EQ(ms.mobs[0].angerTicks, 0);
+    CHECK_EQ(dealt, before);
+}
+
+TEST(mobs_aquatic_swims_stays_in_water_and_suffocates_on_land) {
+    Flat f("maqua");
+    BlockState water = blocks().stateOf("water");
+    for (int z = -5; z <= 5; z++) for (int x = -5; x <= 5; x++) for (int y = 1; y <= 4; y++) f.w.setBlock({x, y, z}, water, SET_NOTIFY);
+    MobSystem ms(mobs()); Rng rng(4);
+    Player pl; pl.pos = {30.5f, 5, 30.5f};
+    std::vector<ItemStack> got;
+    MobContext ctx{f.w, pl, true, 1.0f, nullptr, [&](const Mob&, const std::vector<ItemStack>& l) { got.insert(got.end(), l.begin(), l.end()); }};
+    u16 gf = mobs().id("glassfin");
+    REQUIRE(gf != 0xFFFF);
+    CHECK(mobs().def(gf).aquatic);
+    ms.spawn(gf, {0.5f, 2.5f, 0.5f}, rng);
+    Vec3 start = ms.mobs[0].pos; float travelled = 0;
+    for (int i = 0; i < 1200; i++) {
+        ms.tick(ctx, rng);
+        const Mob& m = ms.mobs[0];
+        travelled += length(m.pos - m.prevPos);
+        CHECK(m.inWater);                                   // never leaves the pond
+        if (!m.inWater) break;
+    }
+    CHECK(travelled > 5.0f);                                // it actually swims about
+    CHECK(ms.mobs[0].alive());
+    // scatters away from a player who comes close
+    Mob& fish = ms.mobs[0];
+    pl.pos = fish.pos + Vec3(1.5f, -0.9f, 0);
+    float d0 = length(fish.pos - pl.pos);
+    for (int i = 0; i < 30; i++) ms.tick(ctx, rng);
+    CHECK(length(ms.mobs[0].pos - pl.pos) > d0);
+    // stranded on land: flops, survives the grace period, then suffocates and drops its catch
+    pl.pos = {30.5f, 5, 30.5f};
+    ms.mobs[0].pos = ms.mobs[0].prevPos = {12.5f, 5, 12.5f};
+    for (int i = 0; i < MobSystem::AIR_TOLERANCE - 10; i++) ms.tick(ctx, rng);
+    REQUIRE(!ms.mobs.empty());
+    CHECK(ms.mobs[0].alive());
+    CHECK(!ms.mobs[0].inWater);
+    for (int i = 0; i < 200 && !ms.mobs.empty(); i++) ms.tick(ctx, rng);
+    CHECK(ms.mobs.empty() || !ms.mobs[0].alive());
+    REQUIRE(!got.empty());
+    CHECK_EQ(items().def(got[0].item).name, std::string("silverfin"));
+}
+
+TEST(mobs_aquatic_spawn_only_in_deep_water) {
+    Flat f("maspawn");
+    BlockState water = blocks().stateOf("water");
+    for (int z = 20; z <= 60; z++) for (int x = -20; x <= 20; x++) for (int y = 1; y <= 4; y++) f.w.setBlock({x, y, z}, water, SET_NOTIFY);
+    MobSystem ms(mobs()); Rng rng(8);
+    Player pl; pl.pos = {0.5f, 5, 0.5f};
+    u16 gf = mobs().id("glassfin");
+    for (int i = 0; i < 2000; i++) ms.spawnTick(f.w, pl, 1.0f, rng);
+    int fish = 0;
+    for (auto& m : ms.mobs) if (m.type == gf) {
+        fish++;
+        BlockState at = f.w.getBlock((int)std::floor(m.pos.x), (int)std::floor(m.pos.y), (int)std::floor(m.pos.z));
+        CHECK(blocks().fluid(at));
+    }
+    CHECK(fish > 0);
+    CHECK(fish <= MobSystem::AQUATIC_CAP);
+    int land = (int)ms.mobs.size() - fish;
+    CHECK(land > 0 && land <= 10);           // land animals and fish do not crowd each other out
+}
+
+TEST(anim_fish_tail_and_fins_move_and_flop_on_land) {
+    u16 gf = mobs().id("glassfin");
+    const Model& m = mobs().model(mobs().def(gf).model);
+    REQUIRE(m.bone("tail_fin") >= 0);
+    Animator a; a.bind(&m, &mobs().clips(gf));
+    AnimInput in; in.speed = 0.05f; in.inWater = true;
+    float mn = 1e9f, mx = -1e9f;
+    for (int i = 0; i < 40; i++) { a.update(0.05f, in); float y = a.pose.rot[m.bone("tail_fin")].y; mn = std::min(mn, y); mx = std::max(mx, y); }
+    CHECK(mx - mn > 0.4f);                          // tail sweeps both ways
+    CHECK(std::fabs(a.pose.rot[m.bone("body")].z) < 0.1f);   // upright while swimming
+    in.inWater = false; in.onGround = true;
+    a.update(0.05f, in);
+    CHECK(std::fabs(a.pose.rot[m.bone("body")].z) > 1.0f);   // lies on its side on land
+}
+
 #include "game/projectiles.h"
 TEST(projectiles_hit_mobs_stick_in_blocks_and_hit_player) {
     Flat f("proj");
@@ -137,7 +259,7 @@ TEST(projectiles_hit_mobs_stick_in_blocks_and_hit_player) {
     Player pl; pl.pos = {0.5f, 5, 0.5f};
     float mobDmg = 0, playerDmg = 0; int picked = 0;
     ProjectileHooks h;
-    h.hitMob = [&](Mob& m, float d, Vec3 dir) { mobDmg += d; ms.hurt(m, d, dir, rng, nullptr); };
+    h.hitMob = [&](Mob& m, float d, Vec3 dir, bool) { mobDmg += d; ms.hurt(m, d, dir, rng, nullptr); };
     h.hitPlayer = [&](float d, Vec3) { playerDmg += d; };
     h.pickupArrow = [&] { picked++; return true; };
     ms.spawn(mobs().id("grazer"), {10.5f, 5, 0.5f}, rng);

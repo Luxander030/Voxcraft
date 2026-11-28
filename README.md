@@ -17,6 +17,8 @@ Windows hardware. See [ROADMAP.md](ROADMAP.md).
     buckets, bows and arrows, fishing.
 - **Creatures (all original):**
   - Grazers, puffbirds, gloomlings, rockmites and settlers who trade.
+  - Bristlebacks: neutral herds that charge together when one is struck.
+  - Glassfins: schools of fish that swim lakes and seas (and flop when stranded).
   - In the Hollow, cinderwisps that shoot ember bolts.
 - **Building and transport:** slabs, stairs, fences, panes, doors, trapdoors, gates and walls;
   rails, powered, detector and trip rails, and carts (plain, storage, hopper) that ride them and bump

@@ -18,7 +18,7 @@ struct Projectile {
 
 struct ProjectileHooks {
     std::function<void(float dmg, Vec3 dir)> hitPlayer;
-    std::function<void(Mob&, float dmg, Vec3 dir)> hitMob;
+    std::function<void(Mob&, float dmg, Vec3 dir, bool fromPlayer)> hitMob;
     std::function<bool()> pickupArrow;            // returns true if the arrow went into the inventory
     std::function<void(const Projectile&)> impact; // particles / sound
 };

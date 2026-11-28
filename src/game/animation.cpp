@@ -123,6 +123,16 @@ void Animator::update(float dt, const AnimInput& in) {
     flap_ += dt * (in.onGround ? 2.0f : 25.0f);
     float fl = in.onGround ? std::sin(flap_) * 0.05f : std::sin(flap_) * 0.9f;
     add("wing_l", {0, 0, -fl}); add("wing_r", {0, 0, fl});
+    // fish: the tail sweeps side to side (faster at speed), pectoral fins flutter; stranded on land
+    // the creature lies on its side and thrashes
+    if (model_->bone("tail_fin") >= 0) {
+        finPhase_ += dt * (in.inWater ? 7.0f + in.speed * 80.0f : 16.0f);
+        float amp = in.inWater ? 0.3f + std::min(0.35f, in.speed * 5.0f) : 0.7f;
+        add("tail_fin", {0, std::sin(finPhase_) * amp, 0});
+        add("fin_l", {0, 0, -0.35f - std::sin(finPhase_ * 1.4f) * 0.3f});
+        add("fin_r", {0, 0, 0.35f + std::sin(finPhase_ * 1.4f) * 0.3f});
+        if (!in.inWater) add("body", {0, std::sin(finPhase_) * 0.25f, 1.45f});
+    }
     // idle breathing
     add("body", {std::sin(stateTime_ * 2.0f) * 0.015f, 0, 0});
     // head look

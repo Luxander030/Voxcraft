@@ -50,6 +50,7 @@ struct AnimInput {
     // Player-only stances (creatures leave them off).
     bool sneaking = false, swimming = false, climbing = false;
     float holdArm = 0;        // 0..1: right arm raised forward (using an item, drawing a bow, eating)
+    bool inWater = false;     // creatures: in water (fish swim / flop when stranded)
 };
 
 class Animator {
@@ -66,7 +67,7 @@ private:
     const std::unordered_map<std::string, Clip>* clips_ = nullptr;
     AnimState state_ = AnimState::Idle, prev_ = AnimState::Idle;
     float stateTime_ = 0, fade_ = 1, walkPhase_ = 0, walkAmp_ = 0, flap_ = 0, orbit_ = 0;
-    float sneak_ = 0, swim_ = 0, climb_ = 0, air_ = 0, hold_ = 0;
+    float sneak_ = 0, swim_ = 0, climb_ = 0, air_ = 0, hold_ = 0, finPhase_ = 0;
     const Clip* clipFor(AnimState s) const;
 };
 

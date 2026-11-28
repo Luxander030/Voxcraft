@@ -43,7 +43,9 @@ Status key: ✅ done and tested · 🔶 partial · ⬜ not started
 - ✅ Health, hunger, saturation, exhaustion, regeneration, starvation, fall damage, drowning, lava, void; death drops items; respawn.
 - ✅ Dropped item entities: physics, merging, pickup, despawn, persisted with their chunk.
 - ✅ Game modes: survival / creative (F4 toggles; `--creative` for new worlds).
-- ✅ Creatures (all original): grazer and puffbird (passive), gloomling (hostile, burns in daylight), rockmite (hostile, underground).
+- ✅ Creatures (all original): grazer and puffbird (passive), gloomling (hostile, burns in daylight), rockmite (hostile, underground), bristleback (neutral herd), glassfin (aquatic school).
+- ✅ Neutral AI: provoked only by the player, kin within 12 blocks join, 20 s anger with escape/creative reset.
+- ✅ Aquatic AI: 3D swimming inside the water body, scatter from the player, flop and suffocate on land, deep-water spawning with a separate population cap; procedural swim/flop animation.
 - ✅ OpenSCAD model pipeline (`assets/models/src/*.scad` → validated STL render + box-model JSON), hierarchical bones, keyframed clips with interpolation, crossfade blending, state machine, procedural walk/flap/head-look, animation LOD.
 - ✅ AI: wander, panic, chase, melee; deterministic A* pathfinding with node budget; spawning by light/biome/depth with population caps; despawning; per-chunk persistence.
 - ✅ Melee combat with weapon damage, knockback, invulnerability window, loot; creatures damage the player.
