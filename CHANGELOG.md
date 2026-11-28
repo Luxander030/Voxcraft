@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Sanitizer sweep
+- The full test suite runs clean under AddressSanitizer + UndefinedBehaviorSanitizer and under
+  ThreadSanitizer (no data races in the job system, streaming, lighting or async saves). One
+  use-after-free in the breeding test was fixed. Instructions are in CONTRIBUTING.md.
+
 ### Network protocol foundation (not multiplayer)
 - New `src/net/protocol`: versioned message framing with stream reassembly, a per-session string
   table for block and entity names, and messages for handshake, world info, chunk data, block

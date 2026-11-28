@@ -26,3 +26,25 @@ Tests A–F green.
 ## Assets
 See ASSET_PIPELINE.md. Only original work is accepted. Use 16×16 for standard block and item
 textures.
+
+## Sanitizers
+
+Run the test suite under the sanitizers before merging changes to threading, storage or memory
+handling. Neither run needs extra software; Apple clang ships the runtimes:
+
+```sh
+# memory errors + undefined behaviour
+cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DVX_BUILD_GAME=OFF \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" \
+  -DCMAKE_C_FLAGS="-fsanitize=address,undefined" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+cmake --build build-asan --target voxtests && (cd build-asan && ASAN_OPTIONS=detect_leaks=0 ./voxtests)
+
+# data races (job system, streaming, lighting, async saves)
+cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DVX_BUILD_GAME=OFF \
+  -DCMAKE_CXX_FLAGS="-fsanitize=thread" -DCMAKE_C_FLAGS="-fsanitize=thread" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+cmake --build build-tsan --target voxtests && (cd build-tsan && ./voxtests)
+```
+
+Last full run (2026-11-27): 121 tests clean under ASan+UBSan and TSan. The ASan run found one
+use-after-free in a test, which kept a `Mob&` across `MobSystem::spawn()` while the vector grew.
+Never hold references into `MobSystem::mobs` across `spawn()` or `tick()`.

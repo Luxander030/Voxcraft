@@ -422,12 +422,11 @@ TEST(mobs_breeding_feed_love_baby_grows_and_persists) {
     MobSystem ms(mobs());
     Rng rng(5);
     u16 g = mobs().id("grazer"), grain = items().id("grain"), coal = items().id("coal");
-    Mob& a = ms.spawn(g, {0.5f, 5, 0.5f}, rng);
-    Mob& b = ms.spawn(g, {4.5f, 5, 0.5f}, rng);
-    CHECK(!ms.feed(a, coal));                 // not its food
+    ms.spawn(g, {0.5f, 5, 0.5f}, rng);
+    ms.spawn(g, {4.5f, 5, 0.5f}, rng);         // (no references kept across spawn(): the vector may grow)
+    CHECK(!ms.feed(ms.mobs[0], coal));         // not its food
     CHECK(ms.feed(ms.mobs[0], grain)); CHECK(ms.feed(ms.mobs[1], grain));
     CHECK(!ms.feed(ms.mobs[0], grain));       // already in love
-    (void)a; (void)b;
     Player p; p.pos = {40, 5, 40};
     MobContext ctx{f.w, p, false, 1.0f, nullptr, nullptr};
     for (int t = 0; t < 400 && ms.births == 0; t++) ms.tick(ctx, rng);
