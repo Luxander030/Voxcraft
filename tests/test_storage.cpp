@@ -537,3 +537,34 @@ TEST(worldgen_v5_villages_use_building_shapes_consistently) {
     CHECK_EQ(mismatched, 0);
     }
 }
+
+// Content-level golden hash per generator version, independent of runtime state-id numbering:
+// each block is hashed as its name plus only its non-default property values, so adding blocks or
+// adding new properties with a default of 0 never changes it, while any change to generated
+// terrain does. Covers every generator version, including a village for v3+.
+TEST(storage_generation_content_golden_all_versions) {
+    const u64 pinned[6] = {0, 0x8fb35065657a05fcull, 0xd157edfc9a6f03abull, 0xf43fa56c90e8e621ull, 0xcd7544e6f4bbd76full, 0x927115bfd9e9ec2dull};
+    std::vector<std::string> canon(blocks().stateCount());
+    for (size_t s = 0; s < canon.size(); s++) {
+        const BlockDef& d = blocks().def((BlockState)s);
+        std::string c = d.name;
+        for (size_t i = 0; i < d.props.size(); i++) { int v = blocks().getProp((BlockState)s, (int)i); if (v) c += "," + d.props[i].name + "=" + std::to_string(v); }
+        canon[s] = c;
+    }
+    for (u32 ver = 1; ver <= LATEST_GENERATOR_VERSION; ver++) {
+        GenSettings gs; gs.seed = 123456789; gs.version = ver;
+        auto gen = createGenerator(gs, blocks());
+        REQUIRE(gen);
+        std::vector<ChunkPos> cps;
+        for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) cps.push_back({x * 37, z * 41});
+        int vx_, vy_, vz_;
+        if (gen->nearestVillage(0, 0, 16, vx_, vy_, vz_)) for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) cps.push_back({(vx_ >> 4) + x, (vz_ >> 4) + z});
+        u64 h = 0xcbf29ce484222325ull;
+        for (ChunkPos cp : cps) {
+            Chunk c(cp); gen->generate(c);
+            for (int y = 0; y < WORLD_H; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) { const std::string& s = canon[c.get(x, y, z)]; h = fnv1a(s.data(), s.size(), h); h = fnv1a("|", 1, h); }
+        }
+        printf("    v%u content hash: %016llx (%zu chunks)\n", ver, (unsigned long long)h, cps.size());
+        if (ver < 6) CHECK_EQ(h, pinned[ver]);
+    }
+}
