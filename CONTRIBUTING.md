@@ -23,6 +23,14 @@ check and is verified to catch the chunk-cache entity-loss regression.
 `./build/voxtests [filter]`. Add a `TEST(name)` next to related tests. Storage changes must keep
 Tests A–F green.
 
+## Scripted runs
+
+`Voxcraft --world <name> --smoke <frames> [--menu <scene>] [--screenshot out.png]` runs a scripted
+session, prints frame/GPU/CPU/allocation statistics and exits. Its worlds live in
+`<user data>/Voxcraft/smoke-saves`, never in the player's `saves`. A screenshot run brings the
+window to the front, so prefer statistics and unit tests, and capture only when a visual change
+really needs checking.
+
 ## Assets
 See ASSET_PIPELINE.md. Only original work is accepted. Use 16×16 for standard block and item
 textures.

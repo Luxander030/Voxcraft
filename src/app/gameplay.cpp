@@ -330,7 +330,9 @@ bool startSession(const std::string& worldName, const NewWorld* create, std::str
     G->entities->onPickup = [](const ItemStack&) { sfx("pickup", 0.5f); };
     G->world = std::make_unique<World>(G->reg, *G->jobs, G->items.names());
     G->world->setEntityHost(G->entities.get());
-    G->saveDir = userDataDir("Voxcraft") / "saves" / G->opt.world;
+    // scripted smoke runs keep their worlds out of the player's world list
+    G->saveDir = userDataDir("Voxcraft") / (G->opt.smokeFrames ? "smoke-saves" : "saves") / G->opt.world;
+    { std::error_code ec; fs::create_directories(G->saveDir.parent_path(), ec); }
     G->dimension = "overworld"; G->pendingDimension = "overworld"; G->riftTicks = 0;
     if (fs::exists(G->saveDir / "world.json") && !(create && create->mustBeNew)) {
         if (!G->world->open(G->saveDir, err)) return false;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Developer runs
+- `--smoke` runs keep their worlds in `<user data>/Voxcraft/smoke-saves`, so scripted test worlds
+  never clutter the player's world list.
+
 ### Insight and imbuing
 - New progression: insight (experience) from mining ores (more for rarer ores), from defeating
   creatures (more for hostile ones) and from fishing. Levels show on a thin bar above the hotbar.

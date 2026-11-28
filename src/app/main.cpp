@@ -4,7 +4,8 @@
 //   --world <name>   world folder under <user data>/Voxcraft/saves (default "World1")
 //   --seed <n>       seed for a new world    --flat   flat preset    --creative   creative mode for a new world
 //   --radius <n>     render distance in chunks
-//   --smoke <frames> scripted run that prints stats and exits    --screenshot <png>  capture this window (macOS)
+//   --smoke <frames> scripted run that prints stats and exits (worlds go to <user data>/Voxcraft/smoke-saves)
+//   --screenshot <png>  capture this window (macOS)   --menu <scene>  scripted scene (e.g. imbue, village, vista)
 #include "game/building.h"
 #include "app/game.h"
 #include "core/profiler.h"
