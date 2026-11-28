@@ -45,6 +45,7 @@ Status key: ✅ done and tested · 🔶 partial · ⬜ not started
 - ✅ Game modes: survival / creative (F4 toggles; `--creative` for new worlds).
 - ✅ Creatures (all original): grazer and puffbird (passive), gloomling (hostile, burns in daylight), rockmite (hostile, underground), bristleback (neutral herd), glassfin (aquatic school).
 - ✅ Neutral AI: provoked only by the player, kin within 12 blocks join, 20 s anger with escape/creative reset.
+- ✅ Soft entity collision: creatures push each other and the player apart (spatial hash, deterministic, 0.007 ms for 200 creatures).
 - ✅ Aquatic AI: 3D swimming inside the water body, scatter from the player, flop and suffocate on land, deep-water spawning with a separate population cap; procedural swim/flop animation.
 - ✅ OpenSCAD model pipeline (`assets/models/src/*.scad` → validated STL render + box-model JSON), hierarchical bones, keyframed clips with interpolation, crossfade blending, state machine, procedural walk/flap/head-look, animation LOD.
 - ✅ AI: wander, panic, chase, melee; deterministic A* pathfinding with node budget; spawning by light/biome/depth with population caps; despawning; per-chunk persistence.

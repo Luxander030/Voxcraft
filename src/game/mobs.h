@@ -109,10 +109,18 @@ public:
     const MobRegistry& registry() const { return reg_; }
     int countNear(Vec3 p, float radius, MobBehavior b) const;
     int countAquaticNear(Vec3 p, float radius) const;
+    // Soft entity collision, run at the end of tick(): overlapping creatures nudge each other apart
+    // horizontally, and creatures and the player push each other (the player half as much).
+    // Uses a 2-block spatial hash, so the cost stays near-linear in the number of creatures.
+    // The push the player received this tick is left in `playerPush` for the caller to apply.
+    void separate(const Player& player, bool playerSolid);
+    Vec3 playerPush;
+    static constexpr float PUSH = 0.05f;
     static constexpr int AQUATIC_CAP = 8;            // separate population cap so fish never crowd out land animals
 private:
     void move(const World& w, Mob& m, const MobDef& d);
     void swimAI(MobContext& ctx, Mob& m, const MobDef& d, Rng& rng, float distP);
+    std::unordered_map<u64, std::vector<int>> grid_;   // reused between ticks (no per-tick bucket allocation)
     void killDrops(Mob& m, Rng& rng, MobContext* ctx);
     const MobRegistry& reg_;
 };

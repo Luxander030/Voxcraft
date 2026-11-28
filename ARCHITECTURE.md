@@ -134,6 +134,12 @@ second inside the simulation distance (frozen beyond it). Three behaviour classe
   beyond 32 blocks or is not targetable (creative, dead). Anger is runtime-only, so a reloaded
   herd is calm. Babies flee instead of fighting.
 
+Entity collision is soft. At the end of every creature tick `MobSystem::separate()` nudges
+overlapping creatures apart horizontally (at most 0.05 blocks/tick, proportional to overlap) and
+resolves creature-player overlaps in the same way. The player gets half of the push, and none in
+creative. Pairs come from a 2-block spatial hash and are visited in index order, so the result is
+deterministic. Creatures riding carts are skipped: the cart system positions them.
+
 Aquatic creatures (`"aquatic": true`) swim instead of pathfinding: they pick random goal points
 inside the same water body, never steer into a cell that is not water, scatter from a player who
 comes within 4 blocks, and are neutrally buoyant. Stranded on land they flop and, after 15 s,

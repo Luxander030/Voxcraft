@@ -2,6 +2,7 @@
 // Run a Release build: ./voxbench [chunks]. Reports median-of-N timings so results are comparable
 // across runs and machines.
 #include "world/world.h"
+#include "game/mobs.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -51,5 +52,23 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 50; i++) { Chunk d(c.pos); gen->generate(d); Stopwatch sw; decodeChunkRecord(rec.data(), rec.size(), d, reg, items, 0); decMs.push_back(sw.ms()); }
     auto full = encodeChunkRecordFull(c, reg, items, 0);
     printf("record encode median %7.3f ms   decode %7.3f ms   sparse %zu B vs full %zu B (64 edits)\n", median(encMs), median(decMs), rec.size(), full.size());
+    // 4. creature soft collision (spatial hash): a dense herd and a spread-out population
+    {
+        auto load = [](const char* rel) { auto t = readTextFile(fs::path(VX_SOURCE_DIR) / rel); std::string e; return Json::parse(t ? *t : "{}", &e); };
+        ItemRegistry ireg; std::string e2;
+        if (ireg.loadFile(std::string(VX_SOURCE_DIR) + "/assets/data/items.json", reg, nullptr, &e2)) {
+            MobRegistry mreg;
+            if (mreg.load(load("assets/data/mobs.json"), load("assets/generated/models.json"), load("assets/data/animations.json"), ireg, nullptr, &e2)) {
+                for (int spread : {6, 64}) {
+                    MobSystem ms(mreg); Rng rng(1);
+                    for (int i = 0; i < 200; i++) ms.spawn(mreg.id("grazer"), {rng.unit() * spread, 5, rng.unit() * spread}, rng);
+                    Player pl; pl.pos = {0, 5, 0};
+                    std::vector<double> t;
+                    for (int r = 0; r < 50; r++) { Stopwatch sw; ms.separate(pl, true); t.push_back(sw.ms()); }
+                    printf("separate      median %7.3f ms   (200 creatures in %dx%d blocks)\n", median(t), spread, spread);
+                }
+            }
+        }
+    }
     return 0;
 }

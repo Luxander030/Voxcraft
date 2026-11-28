@@ -150,6 +150,59 @@ int MobSystem::countNear(Vec3 p, float r, MobBehavior b) const {
     return n;
 }
 
+void MobSystem::separate(const Player& player, bool playerSolid) {
+    playerPush = {};
+    for (auto& [k, v] : grid_) v.clear();
+    auto cellKey = [](int cx, int cz) { return ((u64)(u32)cx << 32) | (u32)cz; };
+    for (size_t i = 0; i < mobs.size(); i++) {
+        const Mob& m = mobs[i];
+        if (m.removed || !m.alive() || m.cartId) continue;
+        grid_[cellKey((int)std::floor(m.pos.x * 0.5f), (int)std::floor(m.pos.z * 0.5f))].push_back((int)i);
+    }
+    // horizontal unit direction from a to b; coincident centres get a fixed, deterministic direction
+    auto dirBetween = [](Vec3 a, Vec3 b, int salt) {
+        Vec3 d{b.x - a.x, 0, b.z - a.z};
+        float l = std::sqrt(d.x * d.x + d.z * d.z);
+        if (l < 1e-4f) { float an = (float)(salt % 8) * (PI / 4); return Vec3(std::cos(an), 0, std::sin(an)); }
+        return d * (1.0f / l);
+    };
+    auto overlapDepth = [](const AABB& a, const AABB& b) {
+        float ox = std::min(a.max.x, b.max.x) - std::max(a.min.x, b.min.x);
+        float oz = std::min(a.max.z, b.max.z) - std::max(a.min.z, b.min.z);
+        float oy = std::min(a.max.y, b.max.y) - std::max(a.min.y, b.min.y);
+        return (ox > 0 && oz > 0 && oy > 0) ? std::min(ox, oz) : 0.0f;
+    };
+    for (size_t i = 0; i < mobs.size(); i++) {
+        Mob& a = mobs[i];
+        if (a.removed || !a.alive() || a.cartId) continue;
+        const MobDef& da = reg_.def(a.type);
+        AABB ba = a.box(da);
+        int cx = (int)std::floor(a.pos.x * 0.5f), cz = (int)std::floor(a.pos.z * 0.5f);
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+            auto it = grid_.find(cellKey(cx + dx, cz + dz));
+            if (it == grid_.end()) continue;
+            for (int j : it->second) {
+                if ((size_t)j <= i) continue;   // each pair once
+                Mob& b = mobs[j];
+                float depth = overlapDepth(ba, b.box(reg_.def(b.type)));
+                if (depth <= 0) continue;
+                Vec3 n = dirBetween(a.pos, b.pos, (int)(i * 7 + j));
+                float k = std::min(PUSH, depth * 0.5f);
+                a.vel -= n * k; b.vel += n * k;
+            }
+        }
+        if (playerSolid) {
+            float depth = overlapDepth(ba, player.box());
+            if (depth > 0) {
+                Vec3 n = dirBetween(player.pos, a.pos, (int)i);
+                float k = std::min(PUSH, depth * 0.5f);
+                a.vel += n * k;
+                playerPush -= n * (k * 0.5f);
+            }
+        }
+    }
+}
+
 int MobSystem::countAquaticNear(Vec3 p, float r) const {
     int n = 0;
     for (auto& m : mobs) { Vec3 d = m.pos - p; if (!m.removed && reg_.def(m.type).aquatic && dot(d, d) < r * r) n++; }
@@ -356,6 +409,7 @@ void MobSystem::tick(MobContext& ctx, Rng& rng) {
             m.headPitch = std::atan2(toP.y + 1.0f - d.height * 0.8f, std::max(distP, 0.1f));
         } else { m.headYaw *= 0.9f; m.headPitch *= 0.9f; }
     }
+    separate(ctx.player, ctx.playerTargetable || !ctx.player.flying);
     for (const Birth& b : born) {
         Mob& baby = spawn(b.type, b.pos, rng);
         baby.growTicks = -BABY_TICKS;

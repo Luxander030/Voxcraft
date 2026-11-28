@@ -251,6 +251,43 @@ TEST(anim_fish_tail_and_fins_move_and_flop_on_land) {
     CHECK(std::fabs(a.pose.rot[m.bone("body")].z) > 1.0f);   // lies on its side on land
 }
 
+TEST(mobs_entity_collision_pushes_creatures_apart_and_jostles_player) {
+    Flat f("mcollide");
+    MobSystem ms(mobs()); Rng rng(17);
+    Player pl; pl.pos = {40.5f, 5, 40.5f};
+    MobContext ctx{f.w, pl, true, 1.0f, nullptr, nullptr};
+    u16 gr = mobs().id("grazer");
+    // a crowd stacked on one spot spreads out instead of standing inside each other
+    for (int i = 0; i < 12; i++) ms.spawn(gr, {0.5f, 5, 0.5f}, rng).idleTimer = 100000;   // keep them from wandering
+    auto worstOverlap = [&] {
+        float worst = 0;
+        for (size_t i = 0; i < ms.mobs.size(); i++) for (size_t j = i + 1; j < ms.mobs.size(); j++) {
+            Vec3 d = ms.mobs[i].pos - ms.mobs[j].pos;
+            worst = std::max(worst, mobs().def(gr).width - std::sqrt(d.x * d.x + d.z * d.z));
+        }
+        return worst;
+    };
+    CHECK(worstOverlap() > 0.8f);
+    for (int t = 0; t < 200; t++) ms.tick(ctx, rng);
+    CHECK(worstOverlap() < 0.3f);
+    // a creature standing inside the player is pushed out, and the player is nudged the other way
+    ms.mobs.clear();
+    Mob& m = ms.spawn(gr, {pl.pos.x + 0.2f, 5, pl.pos.z}, rng); m.idleTimer = 100000;
+    ms.tick(ctx, rng);
+    CHECK(ms.playerPush.x < 0);                 // player pushed toward -x (away from the creature)
+    for (int t = 0; t < 40; t++) ms.tick(ctx, rng);
+    CHECK(ms.mobs[0].pos.x - pl.pos.x > 0.6f);   // creature moved out of the player
+    // separation is deterministic
+    auto run = [&] {
+        MobSystem a(mobs()); Rng r(3);
+        for (int i = 0; i < 8; i++) a.spawn(gr, {0.5f, 5, 0.5f}, r).idleTimer = 100000;
+        for (int t = 0; t < 60; t++) a.tick(ctx, r);
+        std::string out; for (auto& q : a.mobs) out += std::to_string(q.pos.x) + "," + std::to_string(q.pos.z) + ";";
+        return out;
+    };
+    CHECK(run() == run());
+}
+
 #include "game/projectiles.h"
 TEST(projectiles_hit_mobs_stick_in_blocks_and_hit_player) {
     Flat f("proj");

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Entity collision
+- Creatures no longer stand inside each other: overlapping creatures push apart, and creatures and
+  the player jostle each other (the player half as much; not in creative). The push is soft and
+  proportional to the overlap. Pairs come from a 2-block spatial hash; `voxbench` reports
+  0.007 ms per tick for 200 creatures (0.08 ms when packed into a 6×6 pen).
+- Test: `mobs_entity_collision_pushes_creatures_apart_and_jostles_player`.
+
 ### Waterlogging
 - Slabs, stairs, fences, glass panes, walls, trapdoors, fence gates and ladders can hold water.
   Placing one into still water keeps the water inside it, and a water bucket fills a dry one. An

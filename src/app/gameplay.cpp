@@ -640,6 +640,7 @@ void simulateTick() {
     }
     MobContext ctx = mobContext();
     G->mobs->tick(ctx, G->rng);
+    if (!G->creative()) { G->player.vel.x += G->mobs->playerPush.x; G->player.vel.z += G->mobs->playerPush.z; }   // crowds jostle the player
     collideCartsWithMobs(*G->carts, *G->mobs, G->riding);
     // particles: simulate, and let nearby torches emit flames (random sampling: no world scans)
     G->particles.tick(*G->world);

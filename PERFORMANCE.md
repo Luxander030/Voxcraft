@@ -92,6 +92,18 @@ writes before going to disk (`storage_region_cache_is_bounded_and_eviction_is_lo
 
 Greedy merging turns a flat 16×16 floor from 512 quads into 2 (`render_greedy_merges_flat_floor`).
 
+### Creature collision (spatial hash)
+Soft entity collision buckets creatures into 2×2-block cells and only tests pairs in neighbouring
+cells, so the cost tracks local density instead of the square of the population.
+
+| `voxbench` separate, 200 creatures | median |
+|---|---|
+| spread over 64×64 blocks (typical) | 0.007 ms |
+| packed into 6×6 blocks (worst case) | 0.081 ms |
+
+Both are far below the 50 ms tick budget. Buckets are reused between ticks (`MobSystem::grid_`),
+so a tick allocates nothing once the grid has warmed up.
+
 ## Storage optimizations in place
 
 - Sparse delta records. Unmodified or reverted chunks are not stored, and empty region files are
